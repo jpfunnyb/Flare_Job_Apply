@@ -570,6 +570,9 @@ class Engine:
             timer = f'<p>Taking a short break, like a person would. Next job in <b id="s">{int(seconds)}</b> seconds.</p>'
             script = ("<script>let s=%d;const e=document.getElementById('s');"
                       "setInterval(()=>{if(s>0){s--;e.textContent=s;}},1000)</script>" % int(seconds))
+        if not page.url.startswith("about:"):
+            # LinkedIn's page security blocks writing into it and would leave it white: leave it first
+            page.goto("about:blank")
         page.set_content(self.BOARD.format(n=self._bot_n(page), head=escape(head), sub=escape(sub), timer=timer, script=script))
 
     def _bot_n(self, page):
