@@ -138,4 +138,4 @@ eng.stop()
 render.RENDERER.stop()
 print("\nALL PASS" if ok else "\nSOME FAILED")
 shutil.rmtree(HOME, ignore_errors=True)
-sys.exit(0 if ok else 1)
+sys.stdout.flush(); os._exit(0 if ok else 1)      # skip teardown: browser threads can crash it

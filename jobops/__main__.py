@@ -110,6 +110,9 @@ def main():
         srv.shutdown()
         if window and sys.platform == "darwin" and window.poll() is None:
             window.terminate()       # on a Mac, closing a window leaves its Chrome running in the Dock
+        if os.name != "nt":
+            sys.stdout.flush()
+            os._exit(0)              # everything is closed; skip Python's own teardown, which can crash on browser threads
 
 
 if __name__ == "__main__":

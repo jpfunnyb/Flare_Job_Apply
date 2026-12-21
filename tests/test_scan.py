@@ -81,3 +81,4 @@ check("new scan opens its browsers again", wait_for(lambda: any(w.get("state") =
 check("second scan completes too", wait_for(lambda: "scan_done" in events))
 wait_for(lambda: not eng.running and not eng.threads, 60)
 print("\nALL PASS" if ok else "\nSOME CHECKS FAILED")
+sys.stdout.flush(); os._exit(0 if ok else 1)
