@@ -1,0 +1,18 @@
+# Never upload personal data: resumes, answers, history, logins, logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+debug/
+screenshots/
+tailored/
+browser/
+*.pdf
+*.docx
+.env
+
+# Python and build leftovers
+__pycache__/
+*.pyc
+dist/

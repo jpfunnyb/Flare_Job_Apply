@@ -392,6 +392,7 @@ class Engine:
     # ------------------------------------------------------------------ bots
     def _bot(self, n):
         pw = browser = signed_ctx = None
+        last_board = ""
         try:
             from playwright.sync_api import sync_playwright
             pw = sync_playwright().start()
@@ -399,10 +400,14 @@ class Engine:
                 s = get_settings(self.db)
                 if self.paused:
                     self._w(n, state="paused", step="Paused", pct=0, job_id=None, company="", title="")
+                    if signed_ctx and last_board != "paused":
+                        self._board(signed_ctx, n, "Paused", "Press Continue in Flare to keep going."); last_board = "paused"
                     self._sleep(2, n)
                     continue
                 if self.db.applied_today() >= int(s.get("daily_cap", 40)):
                     self._w(n, state="capped", step="Daily cap reached · resumes tomorrow", pct=0, job_id=None, company="", title="")
+                    if signed_ctx and last_board != "capped":
+                        self._board(signed_ctx, n, "Done for today", "The daily limit was reached. Flare starts again tomorrow."); last_board = "capped"
                     self._sleep(30, n)
                     continue
                 blocked = [src for src, until in self.blocked_until.items() if until > time.time()]
@@ -414,10 +419,13 @@ class Engine:
                         self._scout(n, signed_ctx, s)
                         continue
                     self._w(n, state="idle", step="Waiting for matching jobs", pct=0, job_id=None, company="", title="", ats="")
+                    if signed_ctx and last_board != "idle":
+                        self._board(signed_ctx, n, "Waiting for new jobs", "Flare checks LinkedIn again every few hours and looks for new jobs at your companies every hour."); last_board = "idle"
                     self._sleep(8, n)
                     continue
                 job = self.db.job(jid)
                 ad = adapter(job["source"])
+                last_board = ""
                 try:
                     if ad.needs_signed_in_browser:
                         signed_ctx = signed_ctx or self._signed_in(pw, s)
@@ -443,9 +451,24 @@ class Engine:
                     if "closed" in str(e).lower() or "disconnected" in str(e).lower():
                         browser = None
                         signed_ctx = None
+                wait = 0
                 if outcome in ("applied", "practice"):
                     lo, hi = int(s.get("delay_min", 45)), int(s.get("delay_max", 120))
                     wait = random.uniform(min(lo, hi), max(lo, hi))
+                if signed_ctx and ad.needs_signed_in_browser:
+                    where = f"{job.get('company') or 'a company'} · {(job.get('title') or '')[:60]}"
+                    head, sub = {
+                        "applied": ("Application sent", where),
+                        "practice": ("Practice run done (not sent)", where),
+                        "question": ("This one needs your answer", f"{where}. Answer it in Flare under Questions, then Flare finishes it for you."),
+                        "review": ("Waiting for you to check the resume", where),
+                        "verify": ("This one needs you", f"{where}. Check your email."),
+                        "skip": ("Skipped: not a good fit", where),
+                        "blocked": ("LinkedIn asked if you're human", "Flare never tries to get past that. It will try LinkedIn again later."),
+                    }.get(outcome, ("Couldn't finish that one", f"{where}. Moving on to the next job."))
+                    self._board(signed_ctx, n, head, sub, wait or None)
+                    last_board = "job"
+                if wait:
                     self._w(n, state="cooldown", step=f"Pausing {int(wait)}s like a person would", pct=100)
                     self._sleep(wait, n)
         except Exception as e:
@@ -500,13 +523,46 @@ class Engine:
                     continue
         return ctx.new_page(), True
 
-    @staticmethod
-    def _done(page, close):
+    def _done(self, page, close):
         try:
             if close:
                 page.close()
             else:
-                page.goto("about:blank")      # keep the window, just clear it for the next job
+                self._board_on(page, "Finishing up", "Saving what happened with that job.")
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ the signed-in bot window between jobs
+    BOARD = """<!doctype html><html><head><meta charset="utf-8"><title>Flare · Bot {n}</title><style>
+      html,body{{margin:0;height:100%;font-family:'Segoe UI',system-ui,sans-serif;background:#F6F6F3;color:#1F2328}}
+      .w{{height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}}
+      .c{{background:#fff;border:1px solid #E4E4DE;border-radius:14px;padding:36px 40px;max-width:560px;width:100%}}
+      .t{{color:#5B6470;font-size:15px;margin-bottom:10px}} h1{{font-size:26px;margin:0 0 10px;font-weight:650}}
+      p{{font-size:17px;color:#5B6470;margin:0 0 6px;line-height:1.5}} b#s{{color:#1F2328}}
+      </style></head><body><div class="w"><div class="c"><div class="t">Flare · Bot {n} · LinkedIn</div>
+      <h1>{head}</h1><p>{sub}</p>{timer}<p style="font-size:14px;margin-top:18px">You can leave this window alone. Don't close it while Flare is running.</p></div></div>
+      {script}</body></html>"""
+
+    def _board_on(self, page, head, sub, seconds=None):
+        from html import escape
+        timer = script = ""
+        if seconds:
+            timer = f'<p>Taking a short break, like a person would. Next job in <b id="s">{int(seconds)}</b> seconds.</p>'
+            script = ("<script>let s=%d;const e=document.getElementById('s');"
+                      "setInterval(()=>{if(s>0){s--;e.textContent=s;}},1000)</script>" % int(seconds))
+        page.set_content(self.BOARD.format(n=self._bot_n(page), head=escape(head), sub=escape(sub), timer=timer, script=script))
+
+    def _bot_n(self, page):
+        return getattr(page, "_flare_bot", 1)
+
+    def _board(self, ctx, n, head, sub, seconds=None):
+        """Show what the bot is doing in its LinkedIn window instead of leaving a blank page."""
+        if not ctx:
+            return
+        try:
+            page, _ = self._page(ctx, False)
+            page._flare_bot = n
+            self._board_on(page, head, sub, seconds)
         except Exception:
             pass
 
