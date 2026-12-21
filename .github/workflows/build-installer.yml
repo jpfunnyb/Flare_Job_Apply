@@ -7,7 +7,9 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code (plain git, because this repo uses SHA-256)
+        shell: bash
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Build Flare-Setup.exe

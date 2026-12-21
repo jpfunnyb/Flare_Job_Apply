@@ -16,7 +16,9 @@ jobs:
     timeout-minutes: 30
     env: { JOBOPS_CHROME: use-installed-browser }
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code (plain git, because this repo uses SHA-256)
+        shell: bash
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
       - name: Install like a person would
         run: FLARE_NO_START=1 bash "mac/Install Flare.command" && test -x /Applications/Flare.app/Contents/MacOS/Flare
       - name: Open Flare.app and check that it runs
@@ -52,7 +54,9 @@ jobs:
     timeout-minutes: 30
     env: { JOBOPS_CHROME: use-installed-browser }
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code (plain git, because this repo uses SHA-256)
+        shell: bash
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
       - run: FLARE_NO_START=1 ./install.sh
       - name: Start it
         run: |
@@ -66,7 +70,9 @@ jobs:
     timeout-minutes: 30
     env: { JOBOPS_CHROME: use-installed-browser, PYTHONUTF8: "1" }
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code (plain git, because this repo uses SHA-256)
+        shell: bash
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
       - name: Install like a person would
         shell: cmd
         run: call "Install Flare.bat" < nul
@@ -86,7 +92,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code (plain git, because this repo uses SHA-256)
+        shell: bash
+        run: git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" .
       - name: Make one download per system
         run: |
           mkdir -p out/win/Flare out/mac/Flare out/linux/Flare
