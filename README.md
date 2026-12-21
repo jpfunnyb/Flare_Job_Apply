@@ -12,11 +12,12 @@ and anything it can't answer truthfully comes to you first.
 
 | Your computer | Get it |
 | --- | --- |
-| **Windows** 10 or 11 | [Flare-Windows.zip](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Windows.zip), then [these steps](#install-windows) |
+| **Windows** 10 or 11 | [Download the zip](https://github.com/jpfunnyb/Flare_Job_Apply/archive/refs/heads/main.zip), then [these steps](#install-windows) |
 | **Mac** (Apple chip or Intel) | Nothing to download by hand: [paste one line](#install-mac) |
 | **Linux** (64-bit) | [Paste one line](#install-linux) |
 
 Each one brings its own private copy of Python, so there's nothing else to set up.
+Separate files for each system are on the [Releases page](https://github.com/jpfunnyb/Flare_Job_Apply/releases).
 
 ## Install (Windows)
 
@@ -49,7 +50,7 @@ To update, paste the same line again. Your resume, answers and history stay.
 
 <details><summary>Prefer a file to download?</summary>
 
-Get [Flare-Mac.zip](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Mac.zip), unzip it and double-click
+Get **Flare-Mac.zip** from the [Releases page](https://github.com/jpfunnyb/Flare_Job_Apply/releases), unzip it and double-click
 **Install Flare.command**. This installer is free and not signed with Apple, so macOS blocks it the first time. Go to
 **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
 </details>
@@ -62,8 +63,8 @@ To remove Flare, run `~/.flare-app/uninstall` in Terminal (add `--all` to erase 
 curl -fsSL https://raw.githubusercontent.com/jpfunnyb/Flare_Job_Apply/main/linux/install.sh | bash
 ```
 
-Flare shows up in your app menu, or run `~/.flare-app/flare`. There's also a
-[Flare-Linux.tar.gz](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Linux.tar.gz): unpack it and run `./install.sh`.
+Flare shows up in your app menu, or run `~/.flare-app/flare`. There's also
+**Flare-Linux.tar.gz** on the [Releases page](https://github.com/jpfunnyb/Flare_Job_Apply/releases): unpack it and run `./install.sh`.
 Remove it with `~/.flare-app/uninstall`.
 
 ## First run
