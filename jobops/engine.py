@@ -20,7 +20,7 @@ from .adapters.base import ApplyContext, slugs
 from .adapters.detect import ADAPTERS, adapter, company_name_from_token, detect
 from .ai import AI
 from .answers import Answerer, qkey
-from .browser import launch_browser, launch_profile
+from .browser import prep, launch_browser, launch_profile
 from .forms import pause
 from .resume import render, tailor as tailor_mod
 from .resume.parse import profile_text
@@ -414,13 +414,16 @@ class Engine:
                 li_ok = n == 1 and s.get("linkedin_enabled") and "linkedin" not in blocked
                 jid = self._claim(n, li_ok, blocked)
                 if not jid:
-                    if li_ok and time.time() - self.scout["last"] > 3 * 3600:
+                    if li_ok and time.time() - self.scout["last"] > self.SCOUT_EVERY:
                         signed_ctx = signed_ctx or self._signed_in(pw, s)
                         self._scout(n, signed_ctx, s)
                         continue
                     self._w(n, state="idle", step="Waiting for matching jobs", pct=0, job_id=None, company="", title="", ats="")
                     if signed_ctx and last_board != "idle":
-                        self._board(signed_ctx, n, "Waiting for new jobs", "Flare checks LinkedIn again every few hours and looks for new jobs at your companies every hour."); last_board = "idle"
+                        mins = max(1, int((self.scout["last"] + self.SCOUT_EVERY - time.time()) / 60))
+                        self._board(signed_ctx, n, "Waiting for new jobs",
+                                    f"Every job found so far is done or waiting on you. Flare searches LinkedIn again in about {mins} minutes.")
+                        last_board = "idle"
                     self._sleep(8, n)
                     continue
                 job = self.db.job(jid)
@@ -433,7 +436,7 @@ class Engine:
                     else:
                         if browser is None or not browser.is_connected():
                             browser = launch_browser(pw, headless=not s.get("show_browsers", True))
-                        ctx = browser.new_context(viewport={"width": 1280, "height": 860}, locale="en-US")
+                        ctx = prep(browser.new_context(viewport={"width": 1280, "height": 860}, locale="en-US"))
                         try:
                             outcome = self._process(n, job, ad, ctx, own_context=True)
                         finally:
@@ -492,6 +495,8 @@ class Engine:
                 self.retire.discard(n)
             self.changed()
 
+    SCOUT_EVERY = 30 * 60      # search LinkedIn again this often when there's nothing left to apply to
+
     def _claim(self, n, linkedin_ok, blocked):
         with self.db.lock:
             cond = ["status='queued'"]
@@ -509,7 +514,18 @@ class Engine:
             return r["id"]
 
     def _signed_in(self, pw, s):
-        return launch_profile(pw, paths.browser_profile("main"), headless=False)
+        ctx = launch_profile(pw, paths.browser_profile("main"), headless=False)
+        pages = list(ctx.pages)
+        for p in pages[1:]:          # old tabs Chrome brought back: close them so only the bot's tab is left
+            try:
+                p.close()
+            except Exception:
+                pass
+        try:
+            (pages[0] if pages else ctx.new_page()).goto("about:blank")
+        except Exception:
+            pass
+        return ctx
 
     @staticmethod
     def _page(ctx, own_context):
@@ -517,7 +533,11 @@ class Engine:
         if not own_context:
             for p in ctx.pages:
                 try:
-                    if not p.is_closed() and (p.url in ("about:blank", "", "chrome://newtab/") or "/feed" in p.url):
+                    if not p.is_closed() and (p.url in ("about:blank", "", "chrome://newtab/") or "linkedin.com" in p.url):
+                        try:
+                            p.bring_to_front()
+                        except Exception:
+                            pass
                         return p, False
                 except Exception:
                     continue

@@ -40,6 +40,7 @@ class LinkedIn(Adapter):
                 break
             if not self.goto(page, url):
                 raise RuntimeError("LinkedIn showed a human-verification check")
+            self._unblank(page)
             if not self.logged_in(page):
                 raise RuntimeError("not signed in to LinkedIn (Settings > LinkedIn > Sign in)")
             for _ in range(6):
@@ -72,10 +73,23 @@ class LinkedIn(Adapter):
                 continue
         return ""
 
+    def _unblank(self, page):
+        """LinkedIn sometimes loads to an empty white page. Reload it once before giving up."""
+        for _ in range(2):
+            if len(self.body(page, 2000).strip()) > 200:
+                return
+            pause(2.0, 3.0)
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=45000)
+            except Exception:
+                pass
+            pause(2.0, 3.0)
+
     def prepare(self, page, job):
         """Open the posting and read title/company/description. Returns (fields, reason_to_skip)."""
         if not self.goto(page, job["url"]):
             return {}, "BLOCKED"
+        self._unblank(page)
         if not self.logged_in(page):
             return {}, "SIGNIN"
         title = self._text(page, [".job-details-jobs-unified-top-card__job-title h1", ".top-card-layout__title", "main h1", "h1"])
