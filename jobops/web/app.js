@@ -105,7 +105,7 @@ const ALIAS = { live: 'home', discover: 'where', companies: 'where' };
 
 function renderNav() {
   const st = S.state || { counts: {} };
-  if (S.route === 'welcome') { $('#navlinks').innerHTML = ''; $('#toppill').innerHTML = ''; return; }
+  if (S.route === 'welcome' || S.route === 'tutorial') { $('#navlinks').innerHTML = ''; $('#toppill').innerHTML = ''; return; }
   const q = st.counts?.needs_answer || 0;
   $('#navlinks').innerHTML = NAV.map(([r, l]) => {
     const on = S.route === r || (r === 'applications' && S.route === 'job');
@@ -115,14 +115,14 @@ function renderNav() {
 }
 
 /* ------------------------------------------------------------------ router */
-const VIEWS = {};
+const VIEWS = { tutorial: tutorialView };
 async function go() {
   const h = location.hash.replace(/^#\/?/, '') || '';
   let [r, arg] = h.split('/');
   if (ALIAS[r]) { location.hash = '#/' + ALIAS[r]; return; }
   if (!S.settings) await loadBasics();
   if (!S.settings.setup_done && r !== 'welcome') { location.hash = '#/welcome'; return; }
-  if (!r) { location.hash = '#/home'; return; }
+  if (!r || (r === 'welcome' && S.settings.setup_done && S.wiz !== 6)) { location.hash = '#/home'; return; }
   S.route = r; S.arg = arg;
   renderNav(); renderAttn();
   const v = VIEWS[r] || VIEWS.home;
@@ -185,7 +185,7 @@ function renderAttn(fresh) {
   const top = fresh ? { head: fresh.title, sub: fresh.text, route: fresh.route, btn: fresh.button }
     : list[0] ? { head: list[0][0], sub: '', route: list[0][1], btn: list[0][2] } : null;
   const onPage = r => (S.route === 'questions' && r === 'questions') || ((S.route === 'applications' || S.route === 'job') && r.startsWith('applications'));
-  if (!top || S.route === 'welcome' || (!fresh && S.attnHidden === sig) || onPage(top.route)) { el.classList.add('hide'); el.innerHTML = ''; S.attnFresh = null; return; }
+  if (!top || S.route === 'welcome' || S.route === 'tutorial' || (!fresh && S.attnHidden === sig) || onPage(top.route)) { el.classList.add('hide'); el.innerHTML = ''; S.attnFresh = null; return; }
   if (fresh) S.attnFresh = fresh;
   const others = list.filter(x => x[1] !== top.route).map(x => x[0]);
   el.innerHTML = `<div class="attn-in"><div class="msg"><b>${esc(fresh ? top.head : 'Flare needs you: ' + top.head)}</b>${top.sub ? `<span>${esc(top.sub)}</span>` : ''}${others.length ? `<span style="display:block">Also: ${esc(others.join('; '))}.</span>` : ''}</div>
@@ -240,10 +240,12 @@ function homeParts() {
   else h = `<h1>Flare is scanning for you.</h1><p>${stage()} You can leave this window open and use your computer normally.</p>
     <div class="row"><button class="btn huge" data-act="pause">Pause</button><button class="btn ghost" data-act="stop">Stop</button></div>`;
   if (st.has_resume) h += st.practice
-    ? `<div class="note blue"><span class="grow"><b>Practice mode is on.</b> Flare fills out applications but does <b>not</b> send them, so you can check its work first.</span><button class="btn sm" data-act="golive">Start sending for real</button></div>`
+    ? `<div class="note accent"><span class="grow"><b>Practice mode is on.</b> Flare fills out applications but does <b>not</b> send them, so you can check its work first.</span><button class="btn sm" data-act="golive">Start sending for real</button></div>`
     : `<div class="note green"><span class="grow"><b>Applications are being sent for real.</b></span><button class="btn sm ghost" data-act="gopractice">Go back to practice mode</button></div>`;
   if (st.has_resume && popsSupported() && Notification.permission === 'default' && S.settings?.notify !== false)
     h += `<div class="note amber"><span class="grow"><b>Don't miss anything.</b> Turn on pop-ups and Flare will tell you when it needs you, even if you're in another app.</span><button class="btn sm pri" data-act="popsOn">Turn on pop-ups</button></div>`;
+  if (!st.running && !st.stopping && !ls && S.settings && !S.settings.tutorial_seen)
+    h += `<div class="note"><span class="grow"><b>New here?</b> Try a 2-minute pretend scan first. Nothing is sent.</span><button class="btn sm" data-act="tutOpen">Show me how it works</button><button class="btn sm ghost" data-act="tutHide">No thanks</button></div>`;
   $('#hero').innerHTML = h;
 
   const todo = [];
@@ -556,6 +558,7 @@ VIEWS.settings = async (v) => {
     <h3>Your data</h3><p class="muted small">Everything is saved only on this computer, in: ${esc(sys.data_folder)}</p>
     <div class="row"><button class="btn danger" data-act="reset" data-w="history">Clear my application list only</button></div>
   </div></details>
+  <section class="card"><div class="ch"><div><h2>Tutorial</h2><p class="muted">A 2-minute pretend scan with a made-up person. Nothing is sent.</p></div><button class="btn" data-act="tutOpen">Show me how it works</button></div></section>
   <section class="card"><h2>Start over</h2>
     <p class="muted">Erase everything Flare saved and put it back the way it was when you installed it. Use this before giving the computer to someone else, or to set Flare up for a different person.</p>
     <div><button class="btn danger" data-act="factory">Reset Flare</button></div>
@@ -594,7 +597,8 @@ VIEWS.welcome = async (v) => {
   const [p, s, sys, info] = await Promise.all([api('/api/profile'), api('/api/settings'), api('/api/system'), api('/api/resume')]);
   S.profile = p; S.settings = s; S.sys = sys;
   const k = S.wiz, c = p.contact || {};
-  const prog = k === 0 ? '' : `<div class="prog"><span class="muted">Step ${k} of ${WSTEPS}</span><div class="bar"><i style="width:${k / WSTEPS * 100}%"></i></div></div>`;
+  S.wizResume = info.has;
+  const prog = k === 0 || k === 6 ? '' : `<div class="prog"><span class="muted">Step ${k} of ${WSTEPS}</span><div class="bar"><i style="width:${k / WSTEPS * 100}%"></i></div></div>`;
   const foot = (next, label = 'Next', dis = '') => `<div class="foot"><button class="btn ghost" data-act="wback">Back</button><button class="btn pri" data-act="${next}" ${dis}>${label}</button></div>`;
   let pane = '';
   if (k === 0) pane = `<section class="card big"><h1 style="font-size:34px">Let's find you a job.</h1>
@@ -603,8 +607,9 @@ VIEWS.welcome = async (v) => {
     <p class="muted">Setup takes about 3 minutes.</p>
     <div><button class="btn pri huge" data-act="wnext">Let's start</button></div></section>`;
   if (k === 1) pane = `<section class="card big"><h2 style="font-size:26px">Add your resume</h2><p class="muted">Use your most complete resume. Flare only uses what's in it and never makes anything up.</p>
-    ${dropZone(info)}${foot('wnext', 'Next', info.has ? '' : 'disabled')}</section>`;
-  if (k === 2) pane = `<section class="card big"><h2 style="font-size:26px">Is this right?</h2><p class="muted">This goes on every application. Fix anything that's wrong.</p>
+    ${dropZone(info)}${info.has ? foot('wnext') : `<p class="muted">Don’t have it handy? Skip this and look around. You’ll need to add it before Flare can apply to jobs.</p><div class="foot"><button class="btn ghost" data-act="wback">Back</button><button class="btn" data-act="wnext">Skip for now</button></div>`}</section>`;
+  if (k === 2) pane = `<section class="card big">${info.has ? `<h2 style="font-size:26px">Is this right?</h2><p class="muted">This goes on every application. Fix anything that's wrong.</p>`
+    : `<h2 style="font-size:26px">About you</h2><p class="muted">This goes on every application. You can leave the boxes empty: Flare reads them from your resume when you add it.</p>`}
     <div class="grid g2">${[['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Email'], ['phone', 'Phone'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code']].map(([f, l]) => `<label class="f">${l}<input class="in" data-c="${f}" value="${esc(c[f] || '')}"></label>`).join('')}
       <label class="f">Are you allowed to work in the US?<select class="in" id="w-auth">${['Yes', 'No'].map(o => `<option ${p.work_authorized === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
       <label class="f">Do you need a work visa?<select class="in" id="w-spons">${['No', 'Yes'].map(o => `<option ${p.need_sponsorship === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label></div>
@@ -620,11 +625,13 @@ VIEWS.welcome = async (v) => {
       <label class="check"><input type="checkbox" class="wc">Some job websites don't like automatic applying and may limit accounts that do it. I use Flare at my own risk.</label>
       <label class="check"><input type="checkbox" class="wc">My information stays on this computer. It only goes to the job sites I apply to.</label>
       <label class="check"><input type="checkbox" class="wc">I'll look over what Flare fills out. It only uses facts from my resume and my answers.</label></div>
-    <div class="note blue">Flare starts in <b>practice mode</b>: it fills out applications but doesn't send them until you say so.</div>
+    <div class="note accent">Flare starts in <b>practice mode</b>: it fills out applications but doesn't send them until you say so.</div>
     ${foot('wconsent', 'I understand', 'id="wcons" disabled')}</section>`;
   if (k === 5) pane = `<section class="card big"><h2 style="font-size:26px">How fast should it go?</h2><p class="muted">You can change this later. If you're not sure, keep the one that's picked.</p>
     <div class="choices">${speedChoices(sys).map(([l, n, d]) => `<button class="choice ${n === sys.recommended ? 'on' : ''}" data-act="wbots" data-n="${n}" aria-pressed="${n === sys.recommended}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>
     ${foot('wfinish', 'Finish')}</section>`;
+  if (k === 6) pane = `<section class="card big"><h1>You're all set.</h1><p class="muted" style="font-size:18px">Want to see how it works first? You'll do a pretend scan with a made-up person. It takes about 2 minutes and nothing is sent.</p>
+    <div class="row"><button class="btn pri huge" data-act="tutOpen">Show me how it works</button><button class="btn huge" data-act="wdone">Skip the tutorial</button></div></section>`;
   v.innerHTML = `<div class="wiz">${prog}${pane}</div>`;
   if (k === 1) wireDrop((r) => { if (r) { S.wiz = 2; } VIEWS.welcome(v); });
   if (k === 4) $$('.wc').forEach(cb => cb.onchange = () => { $('#wcons').disabled = !$$('.wc').every(x => x.checked); });
@@ -633,6 +640,7 @@ VIEWS.welcome = async (v) => {
 
 /* ================================================================== actions */
 const ACT = {
+  ...TUT_ACT,
   async popsOn(b) { busy(b, true); const r = await askPops(); busy(b, false); toast(r === 'granted' ? 'Pop-ups are on.' : `OK. Flare will use ${OS_OWN} own pop-ups instead.`); homeParts(); },
   async popTest() {
     const r = await askPops();
@@ -770,7 +778,7 @@ const ACT = {
   async wdetails(b) {
     busy(b, true);
     const contact = {}; $$('[data-c]').forEach(i => contact[i.dataset.c] = i.value.trim());
-    if (!contact.email || !contact.first_name) { busy(b, false); return toast('Please fill in your first name and email', true); }
+    if (S.wizResume && (!contact.email || !contact.first_name)) { busy(b, false); return toast('Please fill in your first name and email', true); }
     await api('/api/profile', { method: 'PUT', body: { contact, work_authorized: $('#w-auth').value, need_sponsorship: $('#w-spons').value } });
     S.wiz = 3; VIEWS.welcome($('#view'));
   },
@@ -787,8 +795,12 @@ const ACT = {
     await askPops();
     await saveSettings({ bots: S.wizBots || 2, setup_done: true, practice_mode: true });
     S.state = await api('/api/state');
-    toast('All set! Last step: pick which companies to apply to.');
-    location.hash = '#/where';
+    S.wiz = 6; VIEWS.welcome($('#view'));
+  },
+  async wdone() {
+    await saveSettings({ tutorial_seen: true });
+    toast(S.wizResume ? 'Last step: pick which companies to apply to.' : 'Add your resume whenever you’re ready.');
+    location.hash = S.wizResume ? '#/where' : '#/home';
   },
 };
 document.addEventListener('click', e => {

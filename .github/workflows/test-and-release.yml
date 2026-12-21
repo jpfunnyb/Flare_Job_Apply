@@ -62,6 +62,7 @@ jobs:
         run: |
           ~/.flare-app/flare --no-window; sleep 6; curl -fs http://127.0.0.1:8765/ping
           pkill -TERM -f "flare-app/.*-m jobops"; sleep 5; ! curl -fs http://127.0.0.1:8765/ping
+      - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_setup.py
       - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/e2e.py
       - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_scan.py
       - run: ~/.flare-app/uninstall --all && test ! -e ~/.flare

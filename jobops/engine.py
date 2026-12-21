@@ -125,6 +125,9 @@ class Engine:
             raise RuntimeError("Accept the safety notice first (Settings > Safety).")
         if not self.db.get("resume_file"):
             raise RuntimeError("Add your master resume first (Resume page).")
+        who = get_profile(self.db).get("contact") or {}
+        if not who.get("first_name") or not who.get("email"):      # setup can be skipped, so check here too
+            raise RuntimeError("Add your first name and email first (My resume page).")
         with self.lock:
             if self.running:
                 self.paused = False

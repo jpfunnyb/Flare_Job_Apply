@@ -79,6 +79,9 @@ A short setup walks you through it:
 4. **Safety.** Three plain-language checkboxes.
 5. **Bots.** Pick how many run at once. Flare recommends a number based on your PC.
 
+No resume handy? Press **Skip for now** and add it later. At the end you can take an optional 2-minute
+**hands-on tutorial**: a pretend scan with a made-up person, where nothing is sent. You can replay it from Settings.
+
 Flare starts in **practice mode**: bots fill every form but never press Submit. Check a few
 practice runs (Applications → open one → screenshot and tailored resume), then switch to live.
 
