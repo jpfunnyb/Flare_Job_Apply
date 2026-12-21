@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="jobops-token" content="__TOKEN__">
+<meta name="jobops-version" content="__VERSION__">
+<title>Flare</title>
+<link rel="icon" href="/static/flare.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#/home" aria-label="Flare home">
+      <img class="logo" src="/static/flare.svg" alt="" width="32" height="32">
+      <b>Flare</b>
+    </a>
+    <nav id="navlinks" aria-label="Main"></nav>
+    <div class="top-right"><span id="toppill"></span><button type="button" class="theme-btn" id="themebtn" data-act="flipTheme"></button></div>
+  </div>
+  <div id="attn" class="attn hide" role="alert"></div>
+</header>
+<main class="view" id="view" tabindex="-1"></main>
+<div id="toasts" aria-live="polite"></div>
+<div id="modal-root"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

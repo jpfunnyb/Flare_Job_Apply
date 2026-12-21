@@ -1,0 +1,20 @@
+SAMPLE = {
+ "contact": {"first_name": "Jordan", "last_name": "Sample", "email": "jordan.sample@example.com", "phone": "6025550142",
+             "city": "Phoenix", "state": "AZ", "zip": "85004", "linkedin": "https://www.linkedin.com/in/jordan-sample"},
+ "headline": "Operations Manager",
+ "summary": "Operations manager with 6 years running logistics and clinic operations teams. Known for cutting costs and keeping schedules on track.",
+ "experience": [
+  {"title": "Operations Manager", "company": "Northwind Logistics", "location": "Phoenix, AZ", "start": "Mar 2021", "end": "Present",
+   "bullets": ["Led a team of 14 warehouse and dispatch staff across two shifts",
+               "Cut overtime costs 18% by rebuilding the weekly schedule in Excel",
+               "Managed vendor contracts worth $1.2M per year",
+               "Ran monthly safety audits with zero lost-time incidents in 2023",
+               "Organized the holiday party for 60 employees"]},
+  {"title": "Clinic Operations Coordinator", "company": "Lakeshore Clinic", "location": "Tempe, AZ", "start": "Jun 2018", "end": "Feb 2021",
+   "bullets": ["Scheduled 40+ patient appointments per day for 5 providers",
+               "Handled insurance verification and prior authorizations",
+               "Trained 6 new front-desk staff on the EHR system"]}],
+ "education": [{"degree": "B.S. Business Administration", "school": "Arizona State University", "year": "2018"}],
+ "skills": ["Team leadership", "Scheduling", "Budgeting", "Excel", "Vendor relations", "EHR", "Insurance verification"],
+ "certifications": ["OSHA 30"], "titles": ["Operations Manager", "Logistics Coordinator", "Clinic Operations Lead"],
+ "total_years": 6, "highest_education": "Bachelor's"}
