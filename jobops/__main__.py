@@ -25,15 +25,18 @@ def open_window(url):
                                os.path.join(base, r"Google\Chrome\Application\chrome.exe")]
     else:
         candidates += [shutil.which(x) or "" for x in ("google-chrome", "chromium", "microsoft-edge", "chrome")]
-        candidates.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        if sys.platform == "darwin":
+            for base in ("/Applications", os.path.expanduser("~/Applications")):
+                candidates += [f"{base}/Google Chrome.app/Contents/MacOS/Google Chrome",
+                               f"{base}/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
     profile = paths.sub("window")
     for exe in candidates:
         if exe and os.path.exists(exe):
             try:
-                subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,920",
+                p = subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,920",
                                   "--no-first-run", "--no-default-browser-check"],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return
+                return p
             except Exception:
                 continue
     webbrowser.open(url)
@@ -88,8 +91,12 @@ def main():
     print("Close this window (or press Ctrl+C) to quit.")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     closed = threading.Event()
+    window = None
+    if os.name != "nt":        # Mac / Linux: log out, shut down or an update asks nicely first, so close the bots' browsers
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: closed.set())
     if not args.no_window:
-        open_window(url)
+        window = open_window(url)
         threading.Thread(target=watch_windows, args=(engine, closed), daemon=True).start()
     try:
         while not closed.is_set():
@@ -101,6 +108,8 @@ def main():
         engine.stop()
         engine._wait_closed(30)      # let every bot close its browser before Flare exits
         srv.shutdown()
+        if window and sys.platform == "darwin" and window.poll() is None:
+            window.terminate()       # on a Mac, closing a window leaves its Chrome running in the Dock
 
 
 if __name__ == "__main__":

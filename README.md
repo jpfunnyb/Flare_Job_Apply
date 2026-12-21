@@ -8,6 +8,16 @@ and anything it can't answer truthfully comes to you first.
 
 ![Home screen](docs/live.png)
 
+## Download
+
+| Your computer | Get it |
+| --- | --- |
+| **Windows** 10 or 11 | [Flare-Windows.zip](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Windows.zip), then [these steps](#install-windows) |
+| **Mac** (Apple chip or Intel) | Nothing to download by hand: [paste one line](#install-mac) |
+| **Linux** (64-bit) | [Paste one line](#install-linux) |
+
+Each one brings its own private copy of Python, so there's nothing else to set up.
+
 ## Install (Windows)
 
 Upgrading from JobOps? Just run the new installer. It moves your resume, answers and history over to Flare and removes the old JobOps shortcuts.
@@ -24,7 +34,37 @@ Python that won't touch any other Python on the PC, and it needs no admin rights
 
 To remove Flare, run `%LOCALAPPDATA%\Flare\Uninstall Flare.bat`.
 
-macOS / Linux: run `./install.sh` (needs Python 3.10+).
+## Install (Mac)
+
+1. Press **Command + Space**, type **Terminal**, press **Return**.
+2. Paste this line and press **Return**:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/jpfunnyb/Flare_Job_Apply/main/mac/install.sh | bash
+   ```
+3. Wait 2–4 minutes. Flare opens by itself. After that, open **Flare** from Applications like any other app.
+
+It doesn't ask for your password. If you have Google Chrome or Microsoft Edge, Flare uses it. If not, it downloads a browser for the bots.
+To update, paste the same line again. Your resume, answers and history stay.
+
+<details><summary>Prefer a file to download?</summary>
+
+Get [Flare-Mac.zip](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Mac.zip), unzip it and double-click
+**Install Flare.command**. This installer is free and not signed with Apple, so macOS blocks it the first time. Go to
+**System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
+</details>
+
+To remove Flare, run `~/.flare-app/uninstall` in Terminal (add `--all` to erase your data too).
+
+## Install (Linux)
+
+```
+curl -fsSL https://raw.githubusercontent.com/jpfunnyb/Flare_Job_Apply/main/linux/install.sh | bash
+```
+
+Flare shows up in your app menu, or run `~/.flare-app/flare`. There's also a
+[Flare-Linux.tar.gz](https://github.com/jpfunnyb/Flare_Job_Apply/releases/latest/download/Flare-Linux.tar.gz): unpack it and run `./install.sh`.
+Remove it with `~/.flare-app/uninstall`.
 
 ## First run
 
@@ -65,7 +105,7 @@ practice runs (Applications → open one → screenshot and tailored resume), th
 
 ## Safety and privacy
 
-- Everything stays on your computer (`%LOCALAPPDATA%\Flare\data`). Your resume and answers
+- Everything stays on your computer (`%LOCALAPPDATA%\Flare\data` on Windows, `~/.flare` on Mac and Linux). Your resume and answers
   go only to the job sites you apply to, and to Claude if you add an AI key.
 - The dashboard only listens on `127.0.0.1` and needs a per-session secret, so websites can't
   control it.
@@ -80,9 +120,11 @@ practice runs (Applications → open one → screenshot and tailored resume), th
   The job then waits until you click it and press Retry.
 - **iCIMS** is beta. Those sites vary a lot, and some jobs will need finishing by hand.
 - Job sites change their pages. When a form gets stuck, Flare saves the page under
-  `data\debug` so it can be fixed.
+  the `debug` folder there so it can be fixed.
 
 ## For developers
+
+Every change is installed and tested on Windows, Mac and Linux by `.github/workflows/test-and-release.yml`.
 
 ```
 pip install -r requirements.txt

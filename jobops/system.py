@@ -1,6 +1,9 @@
 """Reads this computer's cores and memory to recommend how many bots to run."""
 import os
 import platform
+import re
+import subprocess
+import sys
 
 
 def _memory_gb():
@@ -24,6 +27,17 @@ def _memory_gb():
             m.dwLength = ctypes.sizeof(MS)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
             return m.ullTotalPhys / 2**30, m.ullAvailPhys / 2**30
+        except Exception:
+            pass
+    if sys.platform == "darwin":
+        try:
+            run = lambda *a: subprocess.run(a, capture_output=True, text=True, timeout=5).stdout
+            total = int(run("/usr/sbin/sysctl", "-n", "hw.memsize"))
+            vm = run("/usr/bin/vm_stat")
+            page = int(re.search(r"page size of (\d+)", vm).group(1))
+            n = {k: int(v) for k, v in re.findall(r"Pages (free|inactive|speculative|purgeable):\s+(\d+)", vm)}
+            free = page * (n.get("free", 0) + n.get("inactive", 0) + n.get("speculative", 0))
+            return total / 2**30, free / 2**30
         except Exception:
             pass
     try:

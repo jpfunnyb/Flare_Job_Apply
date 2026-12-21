@@ -632,9 +632,9 @@ class Engine:
 
     # ------------------------------------------------------------------ the signed-in bot window between jobs
     BOARD = """<!doctype html><html><head><meta charset="utf-8"><title>Flare · Bot {n}</title><style>
-      html,body{{margin:0;height:100%;font-family:'Segoe UI',system-ui,sans-serif;background:#F6F6F3;color:#1F2328}}
+      html,body{{margin:0;height:100%;font-family:'Segoe UI',system-ui,sans-serif;background:#FAFAF9;color:#211F1D}}
       .w{{height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}}
-      .c{{background:#fff;border:1px solid #E4E4DE;border-radius:14px;padding:36px 40px;max-width:560px;width:100%}}
+      .c{{background:#fff;border:1px solid #E4E4DE;border-top:4px solid #F97316;border-radius:14px;padding:36px 40px;max-width:560px;width:100%}}
       .t{{color:#5B6470;font-size:15px;margin-bottom:10px}} h1{{font-size:26px;margin:0 0 10px;font-weight:650}}
       p{{font-size:17px;color:#5B6470;margin:0 0 6px;line-height:1.5}} b#s{{color:#1F2328}}
       </style></head><body><div class="w"><div class="c"><div class="t">Flare · Bot {n} · LinkedIn</div>

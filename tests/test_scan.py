@@ -33,7 +33,7 @@ def wait_for(fn, t=240):
     return False
 def chromes():
     out = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
-    return sum(1 for l in out.splitlines() if "chrome" in l and "--type=" not in l and os.environ["JOBOPS_HOME"] in l or
+    return sum(1 for l in out.lower().splitlines() if "chrome" in l and "--type=" not in l and os.environ["JOBOPS_HOME"].lower() in l or
                ("chrome" in l and "--type=" not in l and "playwright" in l))
 
 mock_sites.start()

@@ -1,0 +1,103 @@
+name: Test and release
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { JOBOPS_CHROME: use-installed-browser }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install like a person would
+        run: FLARE_NO_START=1 bash "mac/Install Flare.command" && test -x /Applications/Flare.app/Contents/MacOS/Flare
+      - name: Open Flare.app and check that it runs
+        run: |
+          plutil -lint /Applications/Flare.app/Contents/Info.plist
+          open /Applications/Flare.app
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:8765/ping && break; sleep 1; done
+          sleep 8; curl -fs http://127.0.0.1:8765/ping
+          pgrep -fl -- "--app=http://127.0.0.1:8765" | head -2 | grep -q Chrome && echo "dashboard window is open"
+          cat ~/.flare/flare.log
+      - name: Close the window, Flare quits by itself
+        run: |
+          pkill -f -- "--app=http://127.0.0.1:8765"
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:8765/ping >/dev/null || { echo "quit after ${i}s"; exit 0; }; sleep 1; done
+          echo "still running"; cat ~/.flare/flare.log; exit 1
+      - name: Update over a running copy
+        run: |
+          ~/.flare-app/flare --no-window; sleep 6; curl -fs http://127.0.0.1:8765/ping
+          FLARE_NO_START=1 bash mac/install.sh
+          ! curl -fs http://127.0.0.1:8765/ping
+      - name: Mac pop-up and memory check
+        run: |
+          cd ~/.flare-app/app && ../python/bin/python3 -c "
+          from jobops import system, notify; print(system.scan()); assert notify.windows_toast('Test','It\'s \"working\"','')"
+      - name: Bots fill and send applications on the fake job sites
+        run: ~/.flare-app/python/bin/python3 tests/e2e.py
+      - name: A full scan starts, finishes and starts again
+        run: ~/.flare-app/python/bin/python3 tests/test_scan.py
+      - name: Uninstall
+        run: ~/.flare-app/uninstall && test ! -e /Applications/Flare.app && test -d ~/.flare
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { JOBOPS_CHROME: use-installed-browser }
+    steps:
+      - uses: actions/checkout@v4
+      - run: FLARE_NO_START=1 ./install.sh
+      - name: Start it
+        run: |
+          ~/.flare-app/flare --no-window; sleep 6; curl -fs http://127.0.0.1:8765/ping
+          pkill -TERM -f "flare-app/.*-m jobops"; sleep 5; ! curl -fs http://127.0.0.1:8765/ping
+      - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/e2e.py
+      - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_scan.py
+      - run: ~/.flare-app/uninstall --all && test ! -e ~/.flare
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { JOBOPS_CHROME: use-installed-browser, PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install like a person would
+        shell: cmd
+        run: call "Install Flare.bat" < nul
+      - name: Flare is running
+        shell: pwsh
+        run: |
+          foreach ($i in 1..40) { try { $r = Invoke-RestMethod http://127.0.0.1:8765/ping; break } catch { Start-Sleep 1 } }
+          $r; if ($r.app -ne 'jobops') { Get-Content "$env:LOCALAPPDATA\Flare\data\flare.log"; exit 1 }
+      - name: Bots fill and send applications on the fake job sites
+        shell: pwsh
+        run: |
+          $py = Get-ChildItem "$env:LOCALAPPDATA\Flare\python" -Recurse -Filter python.exe | Select-Object -First 1
+          & $py.FullName tests\e2e.py
+  release:
+    needs: [mac, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make one download per system
+        run: |
+          mkdir -p out/win/Flare out/mac/Flare out/linux/Flare
+          for d in win mac linux; do cp -R jobops installer requirements.txt LICENSE.txt README.md "out/$d/Flare/"; done
+          cp "Install Flare.bat" out/win/Flare/
+          cp -R mac out/mac/Flare/ && mv "out/mac/Flare/mac/Install Flare.command" out/mac/Flare/
+          cp -R linux out/linux/Flare/ && cp install.sh out/linux/Flare/
+          (cd out/win && zip -qr ../Flare-Windows.zip Flare)
+          (cd out/mac && zip -qr ../Flare-Mac.zip Flare)
+          tar -C out/linux -czf out/Flare-Linux.tar.gz Flare
+          cd out && sha256sum Flare-* | tee SHA256SUMS.txt
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" out/Flare-* out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --title "Flare ${GITHUB_REF_NAME#v}" --notes "Now on Mac and Linux too, with a new orange, white and dark look. Pick the file for your computer. Mac users - the easiest way is the one-line install in the README."

@@ -3,6 +3,8 @@
    local Flare engine at 127.0.0.1; job text from websites is always escaped before display. */
 
 const TOKEN = document.querySelector('meta[name="jobops-token"]').content;
+const OSN = /Win/.test(navigator.platform) ? 'Windows' : /Mac/.test(navigator.platform) ? 'Mac' : 'computer';
+const OS_OWN = { Windows: 'Windows\u2019', Mac: 'your Mac\u2019s', computer: 'your computer\u2019s' }[OSN];
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,8 +87,8 @@ applyTheme();
 
 /* ------------------------------------------------------------------ plain words */
 const STATUS = {
-  applied: ['Sent', 'green'], interview: ['Interview!', 'green'], practiced: ['Practice (not sent)', 'blue'],
-  queued: ['Waiting in line', ''], applying: ['Applying now', 'blue'], new: ['Waiting in line', ''],
+  applied: ['Sent', 'green'], interview: ['Interview!', 'green'], practiced: ['Practice (not sent)', 'accent'],
+  queued: ['Waiting in line', ''], applying: ['Applying now', 'accent'], new: ['Waiting in line', ''],
   needs_answer: ['Needs your answer', 'amber'], review: ['Check the resume', 'amber'], needs_action: ['Needs you', 'amber'],
   skipped: ['Not a good fit', ''], error: ['Couldn\u2019t finish', 'red'],
 };
@@ -156,7 +158,7 @@ function onAttention(a) {
     try {
       const n = new Notification(a.title, { body: `${a.text}\nClick here to ${a.button.toLowerCase()}.`, tag: 'jobops-' + a.kind, renotify: true, requireInteraction: true });
       n.onclick = () => { window.focus(); location.hash = '#/' + a.route; n.close(); };
-    } catch (e) { /* the server's Windows pop-up is the backup */ }
+    } catch (e) { /* the server's own pop-up is the backup */ }
   }
 }
 function onScanDone(sum) {
@@ -309,7 +311,7 @@ const coList = cs => cs.length ? cs.map(c => `<div class="list-row"><div class="
 function findParts() {
   const el = $('#disc-state'); if (!el || !S.state) return;
   const d = S.state.discovery;
-  el.innerHTML = d.note ? `<div class="note ${d.running ? 'blue' : ''}">${d.running ? '<span class="spin"></span>' : ''}<span class="grow">${esc(d.note)}</span></div>` : '';
+  el.innerHTML = d.note ? `<div class="note ${d.running ? 'accent' : ''}">${d.running ? '<span class="spin"></span>' : ''}<span class="grow">${esc(d.note)}</span></div>` : '';
   const b = $('#discbtn'); if (b) b.disabled = d.running;
   if (!d.running && S._discWas) api('/api/companies').then(cs => { const l = $('#colist'); if (l) l.innerHTML = coList(cs); });
   S._discWas = d.running;
@@ -369,7 +371,7 @@ function wireDrop(after) {
 }
 async function upload(file, after) {
   const d = $('#drop');
-  d.innerHTML = `<span class="spin" style="width:30px;height:30px;color:var(--blue)"></span><b>Reading your resume…</b><p>This takes a few seconds.</p>`;
+  d.innerHTML = `<span class="spin" style="width:30px;height:30px;color:var(--accent)"></span><b>Reading your resume…</b><p>This takes a few seconds.</p>`;
   try {
     const r = await api('/api/resume', { method: 'POST', body: file, raw: true, headers: { 'X-Filename': encodeURIComponent(file.name) } });
     S.profile = r.profile;
@@ -510,12 +512,12 @@ VIEWS.settings = async (v) => {
   v.innerHTML = `
   ${head('Settings', 'The normal settings are already good. You only need to change these if you want to.')}
   <section class="card"><h2>Light or dark</h2>
-    <div class="choices">${[['light', 'Light', 'White background'], ['dark', 'Dark', 'Easier on the eyes at night'], ['auto', 'Match my computer', 'Follows your Windows setting']].map(([t, l, d]) =>
+    <div class="choices">${[['light', 'Light', 'White background'], ['dark', 'Dark', 'Easier on the eyes at night'], ['auto', 'Match my computer', `Follows your ${OSN} setting`]].map(([t, l, d]) =>
       `<button class="choice ${themePref === t ? 'on' : ''}" data-act="pickTheme" data-t="${t}" aria-pressed="${themePref === t}"><b>${l}</b><span>${d}</span></button>`).join('')}</div>
   </section>
   <section class="card"><h2>Pop-up alerts</h2>
-    ${tog('notify', 'Tell me when Flare needs me', 'A Windows pop-up when a question, a resume or an email link is waiting for you. If you’re in Flare, a bar shows at the top instead.')}
-    <div class="row"><button class="btn sm" data-act="popTest">Send me a test pop-up</button><span class="small muted" id="popstate">${!popsSupported() ? '' : Notification.permission === 'granted' ? 'Pop-ups are on for this window.' : Notification.permission === 'denied' ? 'This window blocks pop-ups, so Flare uses Windows’ own pop-ups instead.' : 'Pop-ups aren’t turned on for this window yet.'}</span></div>
+    ${tog('notify', 'Tell me when Flare needs me', `A ${OSN} pop-up when a question, a resume or an email link is waiting for you. If you’re in Flare, a bar shows at the top instead.`)}
+    <div class="row"><button class="btn sm" data-act="popTest">Send me a test pop-up</button><span class="small muted" id="popstate">${!popsSupported() ? '' : Notification.permission === 'granted' ? 'Pop-ups are on for this window.' : Notification.permission === 'denied' ? `This window blocks pop-ups, so Flare uses ${OS_OWN} own pop-ups instead.` : 'Pop-ups aren’t turned on for this window yet.'}</span></div>
   </section>
   <section class="card"><h2>Practice mode</h2>
     ${tog('practice_mode', 'Practice mode', 'On: Flare fills out applications but doesn\u2019t send them. Off: it sends them.')}
@@ -631,14 +633,14 @@ VIEWS.welcome = async (v) => {
 
 /* ================================================================== actions */
 const ACT = {
-  async popsOn(b) { busy(b, true); const r = await askPops(); busy(b, false); toast(r === 'granted' ? 'Pop-ups are on.' : 'OK. Flare will use Windows\u2019 own pop-ups instead.'); homeParts(); },
+  async popsOn(b) { busy(b, true); const r = await askPops(); busy(b, false); toast(r === 'granted' ? 'Pop-ups are on.' : `OK. Flare will use ${OS_OWN} own pop-ups instead.`); homeParts(); },
   async popTest() {
     const r = await askPops();
     if (r === 'granted' && S.settings?.notify !== false) {
       toast('Switch to another app: the test pop-up shows in 5 seconds.');
       setTimeout(() => { try { const n = new Notification('This is a test', { body: 'Flare will pop up like this when it needs you. Click here to come back.', tag: 'jobops-test', requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { } }, 5000);
     } else {
-      try { const x = await api('/api/notify/test', { method: 'POST', body: {} }); toast(x.ok ? 'Sent a Windows pop-up.' : 'Pop-ups only work on Windows.', !x.ok); } catch (e) { toast(e.message, true); }
+      try { const x = await api('/api/notify/test', { method: 'POST', body: {} }); toast(x.ok ? `Sent a ${OSN} pop-up.` : 'Pop-ups aren\u2019t available on this computer.', !x.ok); } catch (e) { toast(e.message, true); }
     }
   },
   hideAttn(b) { S.attnHidden = b.dataset.sig; S.attnFresh = null; renderAttn(); },
