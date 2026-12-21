@@ -139,6 +139,7 @@ function connect() {
   const es = ES = new EventSource(`/api/stream?t=${encodeURIComponent(TOKEN)}&n=${canPop() ? 1 : 0}`);
   es.addEventListener('attention', e => onAttention(JSON.parse(e.data)));
   es.addEventListener('hello', e => { S.sid = JSON.parse(e.data).sid; });
+  es.addEventListener('scan_done', e => onScanDone(JSON.parse(e.data)));
   es.addEventListener('state', e => { S.state = JSON.parse(e.data); renderNav(); renderAttn(S.attnFresh && needs().length ? S.attnFresh : null); if (S.route === 'home') homeParts(); if (S.route === 'where') findParts(); });
   es.addEventListener('event', e => { const d = JSON.parse(e.data); S.feed.unshift(d); S.feed = S.feed.slice(0, 40); if (S.route === 'home') feedPart(); });
   es.onerror = () => { es.close(); if (ES === es) setTimeout(connect, 2500); };
@@ -156,6 +157,14 @@ function onAttention(a) {
       const n = new Notification(a.title, { body: `${a.text}\nClick here to ${a.button.toLowerCase()}.`, tag: 'jobops-' + a.kind, renotify: true, requireInteraction: true });
       n.onclick = () => { window.focus(); location.hash = '#/' + a.route; n.close(); };
     } catch (e) { /* the server's Windows pop-up is the backup */ }
+  }
+}
+function onScanDone(sum) {
+  const bits = [sum.sent && `${sum.sent} sent`, sum.practice && `${plural(sum.practice, 'practice run')}`, sum.needs_you && `${sum.needs_you} need you`].filter(Boolean);
+  const body = bits.length ? bits.join(', ') + '.' : 'Nothing new to apply to right now.';
+  toast('Scan complete. ' + body);
+  if ((document.hidden || !document.hasFocus()) && canPop()) {
+    try { const n = new Notification('Flare scan complete', { body: body + '\nClick here to see the results.', tag: 'jobops-scan' }); n.onclick = () => { window.focus(); location.hash = '#/home'; n.close(); }; } catch (e) { }
   }
 }
 function needs() {
@@ -207,12 +216,26 @@ function homeParts() {
   const st = S.state; if (!st || !$('#hero')) return;
   const c = st.counts;
   let h;
+  const ls = st.last_scan;
+  const stage = () => {
+    const sc = st.scan || {};
+    if (!sc.watch_done) return 'Checking your companies for new jobs.';
+    if (!sc.scout_done && st.linkedin.enabled) return 'Searching LinkedIn for jobs that fit.';
+    return c.queued ? `Applying to ${plural(c.queued, 'job')} in line.` : 'Finishing up.';
+  };
   if (!st.has_resume) h = `<h1>Welcome! First, add your resume.</h1><p>Flare uses it to fill out applications for you.</p><div class="row"><a class="btn pri huge" href="#/resume">Add my resume</a></div>`;
-  else if (!st.running) h = `<h1>Flare is ready.</h1><p>Press the button and Flare will look for jobs and fill out applications for you. You can keep using your computer.</p>
-    <div class="row"><button class="btn pri huge" data-act="start">Start applying</button></div>`;
+  else if (st.stopping) h = `<h1>Stopping…</h1><p>The bots are finishing the page they're on and closing their browser windows. This takes a few seconds.</p>
+    <div class="row"><button class="btn pri huge" disabled><span class="spin"></span> Closing the bots</button></div>`;
+  else if (!st.running && ls) h = `<h1>Scan complete.</h1>
+    <p>${ls.note ? esc(ls.note) + '. ' : ''}Finished ${ago(ls.ts)} after ${plural(ls.minutes, 'minute')}. The bot windows are closed.</p>
+    <div class="grid g4">${[[ls.found, 'new jobs found'], [st.practice ? ls.practice : ls.sent, st.practice ? 'practice runs' : 'applications sent'], [ls.needs_you, 'need you'], [ls.skipped, 'not a good fit']]
+      .map(([n, l]) => `<div class="num-card"><b>${n || 0}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="row"><button class="btn pri huge" data-act="start">Start a new scan</button>${ls.needs_you ? '<a class="btn" href="#/questions">Answer what\u2019s waiting</a>' : ''}<a class="btn ghost" href="#/applications">See my applications</a></div>`;
+  else if (!st.running) h = `<h1>Flare is ready.</h1><p>Press the button and Flare checks your companies and LinkedIn, applies to the jobs that fit, then stops and tells you what it did.</p>
+    <div class="row"><button class="btn pri huge" data-act="start">Start scan</button></div>`;
   else if (st.paused) h = `<h1>Flare is paused.</h1><p>Nothing is being filled out right now.</p>
     <div class="row"><button class="btn pri huge" data-act="resume">Continue</button><button class="btn" data-act="stop">Stop</button></div>`;
-  else h = `<h1>Flare is applying for you.</h1><p>You can leave this window open and use your computer normally.</p>
+  else h = `<h1>Flare is scanning for you.</h1><p>${stage()} You can leave this window open and use your computer normally.</p>
     <div class="row"><button class="btn huge" data-act="pause">Pause</button><button class="btn ghost" data-act="stop">Stop</button></div>`;
   if (st.has_resume) h += st.practice
     ? `<div class="note blue"><span class="grow"><b>Practice mode is on.</b> Flare fills out applications but does <b>not</b> send them, so you can check its work first.</span><button class="btn sm" data-act="golive">Start sending for real</button></div>`
@@ -240,7 +263,7 @@ function homeParts() {
     return ({ cooldown: 'Taking a short break between jobs (this keeps your accounts safe)', idle: 'Looking for the next job', paused: 'Paused', capped: 'Done for today: the daily limit was reached',
       starting: 'Getting ready', retiring: 'Finishing up', error: 'Stopped because of a problem' })[wk.state] || esc(wk.state);
   };
-  $('#now').innerHTML = !st.running ? `<p class="muted">Nothing is running. ${st.has_resume ? 'Press <b>Start applying</b> at the top.' : ''}</p>`
+  $('#now').innerHTML = !st.running ? `<p class="muted">Nothing is running. ${st.has_resume ? 'Press <b>Start scan</b> at the top.' : ''}</p>`
     : ws.length ? ws.map(wk => `<div class="bot-line"><b>Bot ${wk.n}</b><span>${say(wk)}</span></div>`).join('') : '<p class="muted"><span class="spin"></span> Starting…</p>';
 }
 function feedPart() {
@@ -520,6 +543,7 @@ VIEWS.settings = async (v) => {
     ${tog('review_resume', 'Let me check each resume before it\u2019s sent', 'Off means fully automatic')}
     ${tog('show_browsers', 'Show the bot windows', 'Job sites trust visible windows more')}
     ${tog('stop_on_check', 'Stop when a site asks "are you human?"', 'Recommended. Flare never tries to get past these.')}
+    ${tog('keep_watching', 'Keep watching after a scan', 'Off: each scan stops by itself when it\u2019s done and closes the browsers. On: Flare keeps running and checks for new jobs every hour.')}
     ${tog('ai_free_text', 'Let AI write open-ended answers', 'Only if you added an AI key. Uses only facts from your resume.')}
     ${num('min_score', 'How picky (0 to 100)', 'Higher means fewer jobs that match better')}
     ${num('desired_salary', 'Pay to ask for when none is listed', 'Yearly. When a range is listed, Flare uses the middle of it.')}
@@ -624,7 +648,7 @@ const ACT = {
   async start(b) { busy(b, true); if (S.settings?.notify !== false) await askPops(); try { S.state = await api('/api/engine', { method: 'POST', body: { action: 'start' } }); renderNav(); homeParts(); } catch (e) { toast(e.message, true); busy(b, false); } },
   async pause() { await api('/api/engine', { method: 'POST', body: { action: 'pause' } }); },
   async resume() { await api('/api/engine', { method: 'POST', body: { action: 'resume' } }); },
-  async stop() { if (await confirmBox('Stop Flare?', 'The bots finish what they\u2019re doing, then close their windows.', 'Stop')) { await api('/api/engine', { method: 'POST', body: { action: 'stop' } }); toast('Stopping…'); } },
+  async stop() { if (await confirmBox('Stop the scan?', 'The bots finish the page they\u2019re on, then close their browser windows.', 'Stop')) { await api('/api/engine', { method: 'POST', body: { action: 'stop' } }); toast('Stopping…'); } },
   async golive() {
     if (await confirmBox('Start sending applications for real?', 'Before you do this, open <b>My applications</b> and look at a couple of practice runs to make sure the answers look right.', 'Yes, send for real')) {
       await saveSettings({ practice_mode: false }, 'Done. Applications will now be sent.'); S.state = await api('/api/state'); homeParts();
@@ -684,7 +708,7 @@ const ACT = {
     const value = inp ? inp.value.trim() : (q.kind === 'checkbox_group' ? on : on[0]);
     if (!value || (Array.isArray(value) && !value.length)) return toast('Pick or type an answer first', true);
     busy(b, true);
-    try { await api(`/api/questions/${id}`, { method: 'POST', body: { value } }); toast('Saved. Flare will use this answer from now on.'); go(); } catch (e) { toast(e.message, true); busy(b, false); }
+    try { await api(`/api/questions/${id}`, { method: 'POST', body: { value } }); toast(S.state?.running ? 'Saved. Flare is finishing that application now.' : 'Saved. Flare finishes that application on your next scan.'); go(); } catch (e) { toast(e.message, true); busy(b, false); }
   },
   async qskip(b) { await api(`/api/questions/${b.dataset.q}`, { method: 'POST', body: { skip: true } }); toast('OK, Flare won\u2019t apply to the jobs that asked this.'); go(); },
   qnext() { S.qi = ((S.qi || 0) + 1) % Math.max(1, S.qs.length); VIEWS.questions($('#view')); },

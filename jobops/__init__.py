@@ -2,4 +2,4 @@
 
 Everything (resume, answers, accounts, history) stays on this computer.
 """
-__version__ = "2.0.4"
+__version__ = "2.1.0"

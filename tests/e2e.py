@@ -59,7 +59,8 @@ eng = Engine(db, bus)
 save_profile(db, SAMPLE)
 save_settings(db, {"consent": True, "setup_done": True, "practice_mode": False, "bots": 2, "delay_min": 1, "delay_max": 2,
                    "show_browsers": False, "titles": ["Operations Manager", "Logistics Coordinator", "Supply Chain Analyst"],
-                   "locations": ["Phoenix, AZ"], "remote_ok": True, "min_score": 40, "desired_salary": 85000, "template": "ats"})
+                   "locations": ["Phoenix, AZ"], "remote_ok": True, "min_score": 40, "desired_salary": 85000, "template": "ats",
+                   "keep_watching": True})
 resume = paths.resumes() / "master.pdf"
 render.render_pdf(json.loads(json.dumps(SAMPLE)), "ats", resume)
 db.set("resume_file", str(resume))

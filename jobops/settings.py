@@ -20,6 +20,7 @@ DEFAULTS = {
     "remote_ok": True,
     "exclude_companies": [],
     "theme": "auto",                 # auto | light | dark
+    "keep_watching": False,          # after a scan, keep running and check every hour
     "notify": True,                  # pop-ups when Flare needs you
     "exclude_words": [],             # in job titles: "senior", "intern"...
     "salary_floor": 0,

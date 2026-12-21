@@ -144,6 +144,7 @@ def make_handler(app):
             sid = secrets.token_hex(8)
             if pops:
                 app.engine.pop_streams.add(sid)
+            app.engine.streams.add(sid)
             try:
                 self.wfile.write(f"event: hello\ndata: {json.dumps({'sid': sid})}\n\n".encode())
                 self.wfile.write(f"event: state\ndata: {json.dumps(app.engine.snapshot(), default=str)}\n\n".encode())
@@ -170,6 +171,7 @@ def make_handler(app):
                 return
             finally:
                 app.engine.pop_streams.discard(sid)
+                app.engine.streams.discard(sid)
 
         def events(self, qs):
             self.ok(app.db.q("SELECT * FROM events ORDER BY ts DESC, id DESC LIMIT 60"))
@@ -231,7 +233,9 @@ def make_handler(app):
 
         def bye(self, qs):
             """The window is closing: from now on Flare shows Windows pop-ups itself."""
-            app.engine.pop_streams.discard((qs.get("sid") or [""])[0])
+            sid = (qs.get("sid") or [""])[0]
+            app.engine.pop_streams.discard(sid)
+            app.engine.streams.discard(sid)
             self.ok()
 
         def notify_test(self, qs):
@@ -507,6 +511,7 @@ def make_handler(app):
 
             def bye():
                 app.engine.stop()
+                app.engine._wait_closed(30)
                 import os
                 os._exit(0)
             threading.Timer(0.3, bye).start()

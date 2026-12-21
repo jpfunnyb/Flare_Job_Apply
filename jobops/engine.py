@@ -66,7 +66,11 @@ class Engine:
         self.discovery = {"running": False, "note": "", "found": 0}
         self.scout = {"last": 0, "note": ""}
         self.linkedin_window = None
-        self.pop_streams = set()   # open dashboard windows that can show pop-ups themselves
+        self.pop_streams = set()
+        self.streams = set()       # every open Flare window
+        self.scan = {}
+        self.closing = []
+        self.stopping = False   # open dashboard windows that can show pop-ups themselves
         self._last_toast = {}
         self.port = 8765
 
@@ -126,7 +130,18 @@ class Engine:
                 self.paused = False
                 self.changed()
                 return
+        # the last scan's browsers must be fully closed first, or the new Chrome can't open the same sign-in
+        if not self._wait_closed(45):
+            raise RuntimeError("Flare is still closing the last scan's browser windows. Try again in a few seconds.")
+        with self.lock:
+            if self.running:
+                return
             self.running, self.paused = True, False
+            self.scan = {"started": time.time(), "watch_done": False,
+                         "scout_done": not (s.get("linkedin_enabled") and "linkedin" not in self.blocked_until),
+                         "keep": bool(s.get("keep_watching"))}
+            self.scout["last"] = 0          # a scan always searches LinkedIn once
+            self.db.set("last_watch", 0)    # and checks every company once
             self.stop_evt.clear()
             self.retire.clear()
             self.sched = threading.Thread(target=self._scheduler, daemon=True, name="scheduler")
@@ -144,18 +159,79 @@ class Engine:
         self.paused = False
         self.log("system", "Resumed")
 
-    def stop(self):
+    def stop(self, quiet=False):
         with self.lock:
             if not self.running:
                 return
             self.running = False
             self.stop_evt.set()
-        self.log("system", "Stopping… bots finish the page they're on")
-        for t in list(self.threads.values()):
-            t.join(timeout=20)
-        self.threads.clear()
-        self.workers.clear()
+            self.stopping = True
+        if not quiet:
+            self.log("system", "Stopping… bots finish the page they're on and close their browsers")
         self.changed()
+        try:
+            for t in list(self.threads.values()):
+                t.join(timeout=30)
+            self.closing = [t for t in self.threads.values() if t.is_alive()]
+            self.threads.clear()
+            self.workers.clear()
+        finally:
+            self.stopping = False
+            self.changed()
+
+    def _wait_closed(self, secs):
+        """True once every bot (and its browser) from the last scan has shut down."""
+        end = time.time() + secs
+        while time.time() < end:
+            alive = [t for t in list(self.threads.values()) + self.closing if t.is_alive()]
+            if not alive and not self.stopping:
+                self.closing = []
+                return True
+            time.sleep(0.3)
+        return False
+
+    # ------------------------------------------------------------------ "scan complete"
+    def _scan_check(self):
+        """A scan is done when every company was checked, LinkedIn was searched, and nothing is left to apply to."""
+        sc = self.scan
+        if not self.running or self.paused or sc.get("keep") or not sc.get("watch_done") or not sc.get("scout_done"):
+            return
+        blocked = [src for src, until in self.blocked_until.items() if until > time.time()]
+        cond, args = "status IN ('queued','new','applying')", []
+        if blocked:
+            cond += f" AND source NOT IN ({','.join('?' * len(blocked))})"
+            args = blocked
+        if not get_settings(self.db).get("linkedin_enabled"):
+            cond += " AND source!='linkedin'"
+        if self.db.one(f"SELECT COUNT(*) n FROM jobs WHERE {cond}", args)["n"]:
+            return
+        with self.lock:
+            busy = any(w.get("state") in ("working", "starting") for w in self.workers.values())
+        if busy or self.watch.get("running") or sc.get("done"):
+            return
+        sc["done"] = True
+        capped = self.db.applied_today() >= int(get_settings(self.db).get("daily_cap", 40))
+        self.finish_scan("Daily limit reached" if capped else "")
+
+    def finish_scan(self, note=""):
+        t0 = self.scan.get("started") or time.time()
+        rows = self.db.q("SELECT status, COUNT(*) n FROM jobs WHERE updated_at>=? OR found_at>=? GROUP BY status", (t0, t0))
+        c = {r["status"]: r["n"] for r in rows}
+        found = self.db.one("SELECT COUNT(*) n FROM jobs WHERE found_at>=?", (t0,))["n"]
+        summary = {"ts": time.time(), "minutes": max(1, round((time.time() - t0) / 60)), "found": found,
+                   "sent": c.get("applied", 0), "practice": c.get("practiced", 0),
+                   "needs_you": c.get("needs_answer", 0) + c.get("review", 0) + c.get("needs_action", 0),
+                   "skipped": c.get("skipped", 0), "errors": c.get("error", 0), "note": note}
+        self.db.set("last_scan", summary)
+        bits = [f"{summary['sent']} sent" if summary["sent"] else "", f"{summary['practice']} practice runs" if summary["practice"] else "",
+                f"{summary['needs_you']} need you" if summary["needs_you"] else ""]
+        self.log("system", "Scan complete" + (": " + ", ".join(b for b in bits if b) if any(bits) else ""))
+        self.bus.publish("scan_done", summary)
+        if not self.pop_streams and get_settings(self.db).get("notify", True):
+            from .notify import windows_toast
+            windows_toast("Flare scan complete", ", ".join(b for b in bits if b) or "Nothing new to apply to right now.",
+                          f"http://127.0.0.1:{self.port}/#/home")
+        threading.Thread(target=self.stop, kwargs={"quiet": True}, daemon=True).start()
 
     def set_bots(self, n):
         n = max(1, min(8, int(n)))
@@ -193,11 +269,13 @@ class Engine:
                 last = self.db.get("last_watch", 0) or 0
                 if time.time() - last >= interval and not self.paused:
                     self.watch_cycle()
+                self.scan["watch_done"] = True
                 self.watch["next"] = (self.db.get("last_watch", 0) or 0) + interval
                 self.requeue_answered()
+                self._scan_check()
             except Exception as e:
                 self.log("error", f"Watcher error: {e}")
-            self._sleep(20)
+            self._sleep(5)
 
     def watch_cycle(self, only_company=None):
         """Check watched companies for new postings, score them, queue the good ones."""
@@ -463,7 +541,7 @@ class Engine:
                     head, sub = {
                         "applied": ("Application sent", where),
                         "practice": ("Practice run done (not sent)", where),
-                        "question": ("This one needs your answer", f"{where}. Answer it in Flare under Questions, then Flare finishes it for you."),
+                        "question": ("This one needs your answer", f"{where}. Answer it in Flare under Questions. Flare finishes it on the next scan (or right away if a scan is running)."),
                         "review": ("Waiting for you to check the resume", where),
                         "verify": ("This one needs you", f"{where}. Check your email."),
                         "skip": ("Skipped: not a good fit", where),
@@ -598,6 +676,7 @@ class Engine:
             return
         self._w(n, state="working", step="Searching LinkedIn for Easy Apply jobs", pct=10, company="LinkedIn", title="Search", ats="linkedin")
         page, close = self._page(ctx, False)
+        self.scan["scout_done"] = False
         try:
             found = ADAPTERS["linkedin"].scout(page, titles, s.get("locations", []), s.get("remote_ok"))
             new = 0
@@ -612,6 +691,7 @@ class Engine:
             self.scout["note"] = str(e)[:140]
             self.log("error", f"LinkedIn search: {str(e)[:120]}")
         finally:
+            self.scan["scout_done"] = True
             self._done(page, close)
 
     def _process(self, n, job, ad, ctx, own_context):
@@ -699,6 +779,8 @@ class Engine:
     def _blocked(self, jid, source, why):
         until = (datetime.now() + timedelta(hours=12)).timestamp()
         self.blocked_until[source] = until
+        if source == "linkedin":
+            self.scan["scout_done"] = True
         self.db.update_job(jid, status="queued", worker=None, detail=why + " · will retry later")
         self.log("blocked", f"{why}. Paused {ADAPTERS.get(source, ADAPTERS['generic']).label} jobs for 12 hours.", jid)
         if get_settings(self.db).get("stop_on_check") and source == "linkedin":
@@ -816,4 +898,6 @@ class Engine:
                          "window": self.linkedin_window},
             "setup_done": bool(s.get("setup_done")), "ai": bool(s.get("ai_key")),
             "has_resume": bool(self.db.get("resume_file")),
+            "stopping": self.stopping or any(t.is_alive() for t in self.closing),
+            "scan": {k: v for k, v in self.scan.items() if k != "keep"}, "last_scan": self.db.get("last_scan"),
         }

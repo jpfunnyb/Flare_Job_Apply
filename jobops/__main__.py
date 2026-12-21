@@ -39,6 +39,22 @@ def open_window(url):
     webbrowser.open(url)
 
 
+def watch_windows(engine, closed, grace=15):
+    """Closing the Flare window closes Flare: the bots stop and their browsers shut. A reload is fine (it
+    reconnects within a second or two); only a window that stays closed for `grace` seconds counts."""
+    seen, gone = False, None
+    while not closed.is_set():
+        if engine.streams:
+            seen, gone = True, None
+        elif seen:
+            gone = gone or time.time()
+            if time.time() - gone > grace:
+                print("The Flare window was closed: stopping the bots and quitting.")
+                closed.set()
+                return
+        time.sleep(1)
+
+
 def main():
     if sys.stdout is None or sys.stderr is None:      # started without a console (desktop shortcut)
         log = open(paths.home() / "flare.log", "a", encoding="utf-8", buffering=1)
@@ -71,16 +87,19 @@ def main():
     print(f"Your data folder: {paths.home()}")
     print("Close this window (or press Ctrl+C) to quit.")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    closed = threading.Event()
     if not args.no_window:
         open_window(url)
+        threading.Thread(target=watch_windows, args=(engine, closed), daemon=True).start()
     try:
-        while True:
+        while not closed.is_set():
             time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:
         print("Shutting down…")
         engine.stop()
+        engine._wait_closed(30)      # let every bot close its browser before Flare exits
         srv.shutdown()
 
 
