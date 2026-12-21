@@ -169,9 +169,11 @@ function onScanDone(sum) {
     try { const n = new Notification('Flare scan complete', { body: body + '\nClick here to see the results.', tag: 'jobops-scan' }); n.onclick = () => { window.focus(); location.hash = '#/home'; n.close(); }; } catch (e) { }
   }
 }
+const waitingSignin = () => (S.state?.workers || []).some(w => w.state === 'signin');
 function needs() {
   const c = S.state?.counts || {};
   const out = [];
+  if (waitingSignin()) out.push(['LinkedIn is waiting for you to sign in', 'home', 'See what to do']);
   if (c.needs_answer) out.push([`${plural(c.needs_answer, 'question')} need${c.needs_answer === 1 ? 's' : ''} your answer`, 'questions', 'Answer now']);
   if (c.review) out.push([`${plural(c.review, 'resume')} ${c.review === 1 ? 'is' : 'are'} waiting for you to check`, 'applications/review', 'Check it']);
   if (c.needs_action) out.push([`${plural(c.needs_action, 'job')} need${c.needs_action === 1 ? 's' : ''} you to do something (usually an email link)`, 'applications/needs', 'See what to do']);
@@ -184,7 +186,7 @@ function renderAttn(fresh) {
   // the newest alert leads; otherwise the first thing still waiting
   const top = fresh ? { head: fresh.title, sub: fresh.text, route: fresh.route, btn: fresh.button }
     : list[0] ? { head: list[0][0], sub: '', route: list[0][1], btn: list[0][2] } : null;
-  const onPage = r => (S.route === 'questions' && r === 'questions') || ((S.route === 'applications' || S.route === 'job') && r.startsWith('applications'));
+  const onPage = r => (S.route === 'home' && r === 'home') || (S.route === 'questions' && r === 'questions') || ((S.route === 'applications' || S.route === 'job') && r.startsWith('applications'));
   if (!top || S.route === 'welcome' || S.route === 'tutorial' || (!fresh && S.attnHidden === sig) || onPage(top.route)) { el.classList.add('hide'); el.innerHTML = ''; S.attnFresh = null; return; }
   if (fresh) S.attnFresh = fresh;
   const others = list.filter(x => x[1] !== top.route).map(x => x[0]);
@@ -239,6 +241,10 @@ function homeParts() {
     <div class="row"><button class="btn pri huge" data-act="resume">Continue</button><button class="btn" data-act="stop">Stop</button></div>`;
   else h = `<h1>Flare is scanning for you.</h1><p>${stage()} You can leave this window open and use your computer normally.</p>
     <div class="row"><button class="btn huge" data-act="pause">Pause</button><button class="btn ghost" data-act="stop">Stop</button></div>`;
+  if (waitingSignin()) h = `<h1>Sign in to LinkedIn to continue.</h1>
+    <p>LinkedIn is asking for your email and password. Use the browser window Flare opened. <b>It stays open until you're done</b>, then the scan keeps going by itself.</p>
+    <p class="small muted">Leave “Keep me logged in” checked so you don't have to do this every time. If signing in with Google doesn't work there, use your LinkedIn email and password. Flare never sees or saves your password.</p>
+    <div class="row"><button class="btn pri huge" data-act="liShow">Show me the window</button><button class="btn" data-act="liSkip">Skip LinkedIn this time</button><button class="btn ghost" data-act="stop">Stop</button></div>`;
   if (st.has_resume) h += st.practice
     ? `<div class="note accent"><span class="grow"><b>Practice mode is on.</b> Flare fills out applications but does <b>not</b> send them, so you can check its work first.</span><button class="btn sm" data-act="golive">Start sending for real</button></div>`
     : `<div class="note green"><span class="grow"><b>Applications are being sent for real.</b></span><button class="btn sm ghost" data-act="gopractice">Go back to practice mode</button></div>`;
@@ -265,7 +271,7 @@ function homeParts() {
   const say = wk => {
     if (wk.state === 'working') return `Filling out an application: <b>${esc(wk.company || '')}</b>${wk.title ? ' \u2013 ' + esc(wk.title) : ''}`;
     return ({ cooldown: 'Taking a short break between jobs (this keeps your accounts safe)', idle: 'Looking for the next job', paused: 'Paused', capped: 'Done for today: the daily limit was reached',
-      starting: 'Getting ready', retiring: 'Finishing up', error: 'Stopped because of a problem' })[wk.state] || esc(wk.state);
+      starting: 'Getting ready', signin: 'Waiting for you to sign in to LinkedIn', retiring: 'Finishing up', error: 'Stopped because of a problem' })[wk.state] || esc(wk.state);
   };
   $('#now').innerHTML = !st.running ? `<p class="muted">Nothing is running. ${st.has_resume ? 'Press <b>Start scan</b> at the top.' : ''}</p>`
     : ws.length ? ws.map(wk => `<div class="bot-line"><b>Bot ${wk.n}</b><span>${say(wk)}</span></div>`).join('') : '<p class="muted"><span class="spin"></span> Starting…</p>';
@@ -738,7 +744,9 @@ const ACT = {
   async savekey(b) { const k = $('#aikey').value.trim(); if (!k) return toast('Paste your key first', true); busy(b, true); await saveSettings({ ai_key: k }); const r = await api('/api/ai/test', { method: 'POST', body: {} }); toast(r.ok ? 'Your key works.' : 'Saved, but the key didn\u2019t work: ' + (r.error || ''), !r.ok); S.state = await api('/api/state'); go(); },
   async testkey(b) { busy(b, true); const r = await api('/api/ai/test', { method: 'POST', body: {} }); busy(b, false); toast(r.ok ? 'Your key works.' : 'It didn\u2019t work: ' + (r.error || ''), !r.ok); },
   async delkey() { if (await confirmBox('Remove your AI key?', 'Everything else keeps working.', 'Remove', true)) { await saveSettings({ ai_key: '' }, 'Removed'); S.state = await api('/api/state'); go(); } },
-  async lisignin() { try { await api('/api/linkedin/signin', { method: 'POST', body: {} }); toast('A window opened. Sign in to LinkedIn there, then close it.'); } catch (e) { toast(e.message, true); } },
+  async liShow() { await api('/api/linkedin/wait', { method: 'POST', body: { do: 'show' } }); toast('Look for the Chrome window with LinkedIn in it.'); },
+  async liSkip(b) { busy(b, true); await api('/api/linkedin/wait', { method: 'POST', body: { do: 'skip' } }); },
+  async lisignin() { try { await api('/api/linkedin/signin', { method: 'POST', body: {} }); toast('A window is opening. Sign in to LinkedIn there. It closes by itself when you\u2019re done.'); } catch (e) { toast(e.message, true); } },
   showpw(b) { modal(`<h2>Password</h2><p style="font-size:18px;user-select:all;overflow-wrap:anywhere;font-family:Consolas,monospace">${esc(b.dataset.pw)}</p><div class="row" style="justify-content:flex-end"><button class="btn" data-close>Close</button></div>`); },
   async reset(b) {
     const all = b.dataset.w === 'everything';

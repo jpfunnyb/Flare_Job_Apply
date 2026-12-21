@@ -47,6 +47,10 @@ jobs:
         run: ~/.flare-app/python/bin/python3 tests/e2e.py
       - name: A full scan starts, finishes and starts again
         run: ~/.flare-app/python/bin/python3 tests/test_scan.py
+      - name: Setup, skipping the resume, and the tutorial
+        run: ~/.flare-app/python/bin/python3 tests/test_setup.py
+      - name: LinkedIn sign-in in the middle of a scan
+        run: ~/.flare-app/python/bin/python3 tests/test_signin.py
       - name: Uninstall
         run: ~/.flare-app/uninstall && test ! -e /Applications/Flare.app && test -d ~/.flare
   linux:
@@ -63,6 +67,7 @@ jobs:
           ~/.flare-app/flare --no-window; sleep 6; curl -fs http://127.0.0.1:8765/ping
           pkill -TERM -f "flare-app/.*-m jobops"; sleep 5; ! curl -fs http://127.0.0.1:8765/ping
       - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_setup.py
+      - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_signin.py
       - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/e2e.py
       - run: xvfb-run -a ~/.flare-app/python/bin/python3 tests/test_scan.py
       - run: ~/.flare-app/uninstall --all && test ! -e ~/.flare
@@ -87,6 +92,8 @@ jobs:
         run: |
           $py = Get-ChildItem "$env:LOCALAPPDATA\Flare\python" -Recurse -Filter python.exe | Select-Object -First 1
           & $py.FullName tests\e2e.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $py.FullName tests\test_setup.py
   release:
     needs: [mac, linux, windows]
     if: startsWith(github.ref, 'refs/tags/v')

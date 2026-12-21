@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from . import paths
 from .adapters.base import ApplyContext, slugs
 from .adapters.detect import ADAPTERS, adapter, company_name_from_token, detect
+from .adapters.linkedin import SignInNeeded
 from .ai import AI
 from .answers import Answerer, qkey
 from .browser import prep, launch_browser, launch_profile
@@ -66,6 +67,9 @@ class Engine:
         self.discovery = {"running": False, "note": "", "found": 0}
         self.scout = {"last": 0, "note": ""}
         self.linkedin_window = None
+        self.li_skip = ""          # why LinkedIn is being left out of this scan
+        self.signin_skip = threading.Event()
+        self.signin_show = threading.Event()
         self.pop_streams = set()
         self.streams = set()       # every open Flare window
         self.scan = {}
@@ -87,14 +91,15 @@ class Engine:
         "question": ("questions", "Flare needs your answer", "Answer now"),
         "review": ("applications/review", "A resume is ready for you to check", "Check it"),
         "action": ("applications/needs", "A job application needs you", "See what to do"),
+        "signin": ("home", "Sign in to LinkedIn", "See what to do"),
     }
 
     def attention(self, kind, text):
         """Tell the person Flare is waiting on them: a bar in the app, and a Windows pop-up if they're elsewhere."""
         route, title, button = self.ATTN[kind]
         c = self.snapshot()["counts"]
-        n = {"question": c["needs_answer"], "review": c["review"], "action": c["needs_action"]}[kind]
-        more = {"question": "questions", "review": "resumes", "action": "jobs"}[kind]
+        n = {"question": c["needs_answer"], "review": c["review"], "action": c["needs_action"], "signin": 1}[kind]
+        more = {"question": "questions", "review": "resumes", "action": "jobs", "signin": ""}[kind]
         body = text + (f" ({n} {more} waiting)" if n > 1 else "")
         payload = {"kind": kind, "title": title, "text": body, "route": route, "button": button, "ts": time.time()}
         self.bus.publish("attention", payload)
@@ -133,6 +138,8 @@ class Engine:
                 self.paused = False
                 self.changed()
                 return
+        if self.linkedin_window:
+            raise RuntimeError("Finish signing in to LinkedIn first, or close that window.")
         # the last scan's browsers must be fully closed first, or the new Chrome can't open the same sign-in
         if not self._wait_closed(45):
             raise RuntimeError("Flare is still closing the last scan's browser windows. Try again in a few seconds.")
@@ -143,6 +150,8 @@ class Engine:
             self.scan = {"started": time.time(), "watch_done": False,
                          "scout_done": not (s.get("linkedin_enabled") and "linkedin" not in self.blocked_until),
                          "keep": bool(s.get("keep_watching"))}
+            self.li_skip = ""
+            self.signin_skip.clear()
             self.scout["last"] = 0          # a scan always searches LinkedIn once
             self.db.set("last_watch", 0)    # and checks every company once
             self.stop_evt.clear()
@@ -204,17 +213,17 @@ class Engine:
         if blocked:
             cond += f" AND source NOT IN ({','.join('?' * len(blocked))})"
             args = blocked
-        if not get_settings(self.db).get("linkedin_enabled"):
+        if self.li_skip or not get_settings(self.db).get("linkedin_enabled"):
             cond += " AND source!='linkedin'"
         if self.db.one(f"SELECT COUNT(*) n FROM jobs WHERE {cond}", args)["n"]:
             return
         with self.lock:
-            busy = any(w.get("state") in ("working", "starting") for w in self.workers.values())
+            busy = any(w.get("state") in ("working", "starting", "signin") for w in self.workers.values())
         if busy or self.watch.get("running") or sc.get("done"):
             return
         sc["done"] = True
         capped = self.db.applied_today() >= int(get_settings(self.db).get("daily_cap", 40))
-        self.finish_scan("Daily limit reached" if capped else "")
+        self.finish_scan("Daily limit reached" if capped else self.li_skip)
 
     def finish_scan(self, note=""):
         t0 = self.scan.get("started") or time.time()
@@ -492,7 +501,13 @@ class Engine:
                     self._sleep(30, n)
                     continue
                 blocked = [src for src, until in self.blocked_until.items() if until > time.time()]
-                li_ok = n == 1 and s.get("linkedin_enabled") and "linkedin" not in blocked
+                li_ok = n == 1 and s.get("linkedin_enabled") and "linkedin" not in blocked and not self.li_skip
+                if self.li_skip and signed_ctx:       # not using LinkedIn after all: don't leave its window sitting there
+                    try:
+                        signed_ctx.close()
+                    except Exception:
+                        pass
+                    signed_ctx = None
                 jid = self._claim(n, li_ok, blocked)
                 if not jid:
                     if li_ok and time.time() - self.scout["last"] > self.SCOUT_EVERY:
@@ -500,7 +515,7 @@ class Engine:
                         self._scout(n, signed_ctx, s)
                         continue
                     self._w(n, state="idle", step="Waiting for matching jobs", pct=0, job_id=None, company="", title="", ats="")
-                    if signed_ctx and last_board != "idle":
+                    if signed_ctx and last_board != "idle" and not self.li_skip:
                         mins = max(1, int((self.scout["last"] + self.SCOUT_EVERY - time.time()) / 60))
                         self._board(signed_ctx, n, "Waiting for new jobs",
                                     f"Every job found so far is done or waiting on you. Flare searches LinkedIn again in about {mins} minutes.")
@@ -548,6 +563,7 @@ class Engine:
                         "review": ("Waiting for you to check the resume", where),
                         "verify": ("This one needs you", f"{where}. Check your email."),
                         "skip": ("Skipped: not a good fit", where),
+                        "signin": ("LinkedIn was skipped", "It isn't signed in. Flare asks again on the next scan."),
                         "blocked": ("LinkedIn asked if you're human", "Flare never tries to get past that. It will try LinkedIn again later."),
                     }.get(outcome, ("Couldn't finish that one", f"{where}. Moving on to the next job."))
                     self._board(signed_ctx, n, head, sub, wait or None)
@@ -676,12 +692,20 @@ class Engine:
         titles = (s.get("titles") or prof.get("titles") or [])[:5]
         if not titles:
             self.scout["note"] = "No target titles yet"
+            self.scan["scout_done"] = True       # nothing to search for: don't keep the scan waiting
             return
         self._w(n, state="working", step="Searching LinkedIn for Easy Apply jobs", pct=10, company="LinkedIn", title="Search", ats="linkedin")
         page, close = self._page(ctx, False)
         self.scan["scout_done"] = False
         try:
-            found = ADAPTERS["linkedin"].scout(page, titles, s.get("locations", []), s.get("remote_ok"))
+            look = lambda: ADAPTERS["linkedin"].scout(page, titles, s.get("locations", []), s.get("remote_ok"))
+            try:
+                found = look()
+            except SignInNeeded:
+                if not self._ask_signin(n, page):
+                    return
+                self._w(n, state="working", step="Searching LinkedIn for Easy Apply jobs", pct=10, company="LinkedIn", title="Search", ats="linkedin")
+                found = look()
             new = 0
             for j in found:
                 j["status"] = "queued"
@@ -709,16 +733,18 @@ class Engine:
             if hasattr(ad, "prepare") and job["source"] == "linkedin":
                 self._w(n, step="Reading the posting", pct=6)
                 fields, why = ad.prepare(page, job)
+                if why == "SIGNIN" and self._ask_signin(n, page):
+                    self._w(n, state="working", step="Reading the posting", pct=6, company=job["company"] or ad.label, title=job["title"])
+                    fields, why = ad.prepare(page, job)
                 if fields:
                     self.db.update_job(jid, **fields)
                     job.update(fields)
                     self._w(n, company=job["company"], title=job["title"])
                 if why == "SIGNIN":
+                    # not signed in: keep the job for the next scan and leave LinkedIn on
                     self.db.update_job(jid, status="queued", worker=None)
-                    from .settings import save_settings
-                    save_settings(self.db, {"linkedin_enabled": False})
-                    self.log("error", "LinkedIn is signed out. Turned LinkedIn off; sign in again under Settings.")
-                    return "skip"
+                    self.li_skip = self.li_skip or "LinkedIn was skipped because it isn't signed in"
+                    return "signin"
                 if why == "BLOCKED":
                     return self._blocked(jid, "linkedin", "LinkedIn showed a human-verification check")
                 if why:
@@ -843,36 +869,91 @@ class Engine:
         return "error"
 
     # ------------------------------------------------------------------ LinkedIn sign-in window
+    SIGNIN_WAIT = 30 * 60      # how long a scan leaves the window open for the person to sign in
+
+    def _wait_signin(self, page, secs, cancelled):
+        """Leave LinkedIn's sign-in page alone until the person is signed in (password, code and all).
+        Returns "ok", "closed", "skipped" or "timeout". Never closes the window and never types in it."""
+        li, ctx, end = ADAPTERS["linkedin"], page.context, time.time() + secs
+        self.signin_show.clear()
+        while time.time() < end:
+            if cancelled():
+                return "skipped"
+            tabs = [p for p in ctx.pages if not p.is_closed()]
+            if not tabs:
+                return "closed"
+            try:
+                if any(p.url.startswith(li.BASE) and li.logged_in(p) for p in tabs):
+                    self.db.set("linkedin_signed_in", time.time())
+                    return "ok"
+                if self.signin_show.is_set():
+                    self.signin_show.clear()
+                    tabs[-1].bring_to_front()
+                tabs[0].wait_for_timeout(700)      # (not time.sleep: the browser's news only arrives while waiting on it)
+            except Exception:
+                time.sleep(0.5)                    # mid-navigation, or that tab just closed: look again
+        return "timeout"
+
+    def _ask_signin(self, n, page):
+        """A scan ran into LinkedIn's sign-in page: tell the person and wait for them."""
+        if self.li_skip:
+            return False
+        self._w(n, state="signin", step="Waiting for you to sign in to LinkedIn", pct=5, job_id=None, company="LinkedIn", title="Sign in", ats="linkedin")
+        self.signin_skip.clear()
+        self.log("action", "LinkedIn needs you to sign in. The window stays open until you do.")
+        try:
+            if page.locator('input[type="password"]').count() == 0 and "/checkpoint" not in page.url:
+                page.goto(ADAPTERS["linkedin"].BASE + "/login", wait_until="domcontentloaded", timeout=45000)
+            page.bring_to_front()
+        except Exception:
+            pass
+        self.changed()
+        self.attention("signin", "LinkedIn is asking for your password. Sign in to the window Flare opened and the scan keeps going by itself.")
+        got = self._wait_signin(page, self.SIGNIN_WAIT, lambda: self.stop_evt.is_set() or self.signin_skip.is_set() or n in self.retire)
+        if got == "ok":
+            self.log("system", "Signed in to LinkedIn. Continuing the scan.")
+            self.changed()
+            return True
+        self.li_skip = {"closed": "LinkedIn was skipped because its sign-in window was closed",
+                        "timeout": "LinkedIn was skipped because nobody signed in"}.get(got, "LinkedIn was skipped this time")
+        if not self.stop_evt.is_set():
+            self.log("skip", self.li_skip)
+        self.changed()
+        return False
+
     def open_linkedin_signin(self):
         if self.running:
             raise RuntimeError("Stop the bots first, then sign in.")
+        if self.linkedin_window:
+            self.signin_show.set()
+            return
+        if not self._wait_closed(45):
+            raise RuntimeError("Flare is still closing the last scan's browser windows. Try again in a few seconds.")
+        self.linkedin_window = "open"
+        self.changed()
 
         def run():
             from playwright.sync_api import sync_playwright
-            with sync_playwright() as p:
-                ctx = launch_profile(p, paths.browser_profile("main"), headless=False)
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                page.goto("https://www.linkedin.com/login")
-                self.linkedin_window = "open"
-                self.changed()
-                ok = False
-                for _ in range(900):
-                    time.sleep(1)
+            try:
+                with sync_playwright() as p:
+                    ctx = self._signed_in(p, None)
+                    page = ctx.pages[0]
+                    page.goto(ADAPTERS["linkedin"].BASE + "/login")
+                    page.bring_to_front()
+                    if self._wait_signin(page, self.SIGNIN_WAIT, lambda: False) == "ok":
+                        self.log("system", "LinkedIn sign-in saved")
+                        try:
+                            page.wait_for_timeout(1500)      # let LinkedIn finish saving the sign-in
+                        except Exception:
+                            pass
                     try:
-                        if ctx.pages and "/feed" in ctx.pages[0].url:
-                            ok = True
+                        ctx.close()
                     except Exception:
-                        break
-                    if not ctx.pages:
-                        break
-                try:
-                    ctx.close()
-                except Exception:
-                    pass
+                        pass
+            except Exception as e:
+                self.log("error", f"LinkedIn sign-in window: {str(e)[:120]}")
+            finally:
                 self.linkedin_window = None
-                if ok:
-                    self.db.set("linkedin_signed_in", time.time())
-                    self.log("system", "LinkedIn sign-in saved")
                 self.changed()
         threading.Thread(target=run, daemon=True).start()
 

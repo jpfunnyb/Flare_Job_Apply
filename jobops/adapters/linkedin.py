@@ -12,24 +12,32 @@ BUTTONS = dict(submit=r"^\s*submit application\s*$", review=r"^\s*review( your a
                next=r"^\s*(continue to next step|next)\s*$")
 
 
+class SignInNeeded(Exception):
+    """LinkedIn wants the person to sign in. Only they can do that, so the bot waits for them."""
+
+
 class LinkedIn(Adapter):
+    BASE = "https://www.linkedin.com"
     ats = "linkedin"
     label = "LinkedIn"
     needs_signed_in_browser = True
 
-    @staticmethod
-    def logged_in(page):
-        return not re.search(r"/login|/authwall|/uas/|/checkpoint", page.url) and \
-            page.locator('input[type="password"]').count() == 0
+    def logged_in(self, page):
+        """Signed in = LinkedIn's session cookie is there and the page isn't asking for a password or a code."""
+        if re.search(r"/login|/authwall|/uas/|/checkpoint|/signup", page.url):
+            return False
+        if not any(c["name"] == "li_at" for c in page.context.cookies(self.BASE)):
+            return False
+        return page.locator('input[type="password"]').count() == 0
 
     def search_urls(self, titles, locations, remote_ok):
         locs = locations or ["United States"]
         urls = []
         for t in titles[:6]:
             for l in locs[:3]:
-                urls.append(f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(t)}&location={quote_plus(l)}&f_AL=true&f_TPR=r604800")
+                urls.append(f"{self.BASE}/jobs/search/?keywords={quote_plus(t)}&location={quote_plus(l)}&f_AL=true&f_TPR=r604800")
             if remote_ok:
-                urls.append(f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(t)}&location=United%20States&f_AL=true&f_WT=2&f_TPR=r604800")
+                urls.append(f"{self.BASE}/jobs/search/?keywords={quote_plus(t)}&location=United%20States&f_AL=true&f_WT=2&f_TPR=r604800")
         return urls
 
     def scout(self, page, titles, locations, remote_ok, limit=60):
@@ -38,11 +46,12 @@ class LinkedIn(Adapter):
         for url in self.search_urls(titles, locations, remote_ok):
             if len(out) >= limit:
                 break
-            if not self.goto(page, url):
+            clear = self.goto(page, url)
+            if not self.logged_in(page):
+                raise SignInNeeded()
+            if not clear:
                 raise RuntimeError("LinkedIn showed a human-verification check")
             self._unblank(page)
-            if not self.logged_in(page):
-                raise RuntimeError("not signed in to LinkedIn (Settings > LinkedIn > Sign in)")
             for _ in range(6):
                 page.evaluate("""() => { document.scrollingElement.scrollBy(0, 1200);
                     for (const e of document.querySelectorAll('main *, [class*="list"]')) {
@@ -58,7 +67,7 @@ class LinkedIn(Adapter):
                 return [...s]; }""")
             for i in ids:
                 out.append({"source": "linkedin", "ext_id": i, "company": "", "title": "(LinkedIn job)",
-                            "url": f"https://www.linkedin.com/jobs/view/{i}/", "apply_url": f"https://www.linkedin.com/jobs/view/{i}/"})
+                            "url": f"{self.BASE}/jobs/view/{i}/", "apply_url": f"{self.BASE}/jobs/view/{i}/"})
         return out
 
     def _text(self, page, selectors):
@@ -87,11 +96,12 @@ class LinkedIn(Adapter):
 
     def prepare(self, page, job):
         """Open the posting and read title/company/description. Returns (fields, reason_to_skip)."""
-        if not self.goto(page, job["url"]):
-            return {}, "BLOCKED"
-        self._unblank(page)
+        clear = self.goto(page, job["url"])
         if not self.logged_in(page):
             return {}, "SIGNIN"
+        if not clear:
+            return {}, "BLOCKED"
+        self._unblank(page)
         title = self._text(page, [".job-details-jobs-unified-top-card__job-title h1", ".top-card-layout__title", "main h1", "h1"])
         parts = (page.title() or "").split(" | ")
         if (not title or len(title) > 150) and len(parts) >= 2:

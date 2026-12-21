@@ -526,6 +526,12 @@ def make_handler(app):
                 return self.err(400, str(e))
             self.ok()
 
+        def linkedin_wait(self, qs):
+            """While a scan waits for the LinkedIn sign-in: bring that window forward, or leave LinkedIn out this time."""
+            e = app.engine
+            (e.signin_skip if self.body_json().get("do") == "skip" else e.signin_show).set()
+            self.ok()
+
         def reset_data(self, qs):
             what = self.body_json().get("what")
             if what == "factory":
@@ -563,7 +569,7 @@ def make_handler(app):
         "POST /api/jobs": H.add_job, "GET /api/jobs/:id/file": H.job_file,
         "GET /api/questions": H.questions, "POST /api/questions/:id": H.answer_question,
         "GET /api/answers": H.answers, "PUT /api/answers": H.put_answer, "DELETE /api/answers": H.delete_answer,
-        "GET /api/accounts": H.accounts, "POST /api/linkedin/signin": H.linkedin_signin, "POST /api/reset": H.reset_data, "POST /api/quit": H.quit,
+        "GET /api/accounts": H.accounts, "POST /api/linkedin/signin": H.linkedin_signin, "POST /api/linkedin/wait": H.linkedin_wait, "POST /api/reset": H.reset_data, "POST /api/quit": H.quit,
     }
     return H
 
